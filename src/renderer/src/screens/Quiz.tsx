@@ -28,7 +28,7 @@ const VERDICT: Record<QuizVerdict, { label: string; cls: string; icon: IconName 
   uncertain: { label: msg("Unsure"), cls: "v-unc", icon: "hint" },
 };
 
-const simplify = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
+const simplify = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
 const imeBusy = (e: ReactKeyboardEvent) => e.nativeEvent.isComposing || e.keyCode === 229;
 const inField = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
 

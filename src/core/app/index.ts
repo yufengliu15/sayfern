@@ -1095,6 +1095,9 @@ export class SayfernApp implements CoreApi {
     delete settings.pingId;
     delete settings.lastPingAt;
     delete settings.legacyImported;
+    if (settings.localServers) {
+      settings.localServers = Object.fromEntries(Object.entries(settings.localServers).map(([engine, { baseUrl }]) => [engine, { baseUrl }]));
+    }
     const library: LibraryDoc[] = [];
     for (const info of this.lang.languages()) library.push(...(await this.library.listDocs(info.id)));
     const data = {

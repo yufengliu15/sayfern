@@ -11,7 +11,9 @@ const GENERIC_WRONG_FEEDBACK = msg("Not quite yet. Have another look at the high
 
 /**
  * Local check: the retry contains the corrected text and (once the corrected
- * text is removed) no longer contains the original. Null = undecided.
+ * text is removed) no longer contains the original. When the original already
+ * contains the corrected text ("去了了" → "去了"), only an exact retry counts.
+ * Null = undecided.
  */
 export function localRetryCheck(correction: Pick<Correction, "original" | "corrected">, retry: string, normalize: (s: string) => string): boolean | null {
   const orig = normalize(correction.original);
@@ -19,6 +21,7 @@ export function localRetryCheck(correction: Pick<Correction, "original" | "corre
   const r = normalize(retry);
   if (!fixed || !r.includes(fixed)) return null;
   if (orig === fixed) return true;
+  if (orig.includes(fixed)) return r === fixed ? true : null;
   const rest = r.split(fixed).join("\u0000");
   return orig && rest.includes(orig) ? null : true;
 }

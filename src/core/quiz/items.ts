@@ -203,12 +203,14 @@ export function validateItem(raw: unknown, expected: QuizFormat | undefined, ctx
       if (!text) return { ok: false, problem: "multiple choice without a question" };
       item.text = normalizeGaps(text).text;
       let choices = strings(o.choices ?? o.options).map((c) => clip(stripOptionLabel(c), MAX_CHOICE)).filter(Boolean);
-      let answer = str(o.answer);
-      // Answer given as a letter or index.
-      const letter = answer.match(/^\s*[(（]?([A-Ea-e])[)）.．]?\s*$/);
       const index = typeof o.answer === "number" ? o.answer : null;
-      if (letter && choices.length) answer = choices["abcde".indexOf(letter[1].toLowerCase())] ?? "";
-      else if (index !== null && Number.isInteger(index)) answer = choices[index] ?? choices[index - 1] ?? "";
+      let answer = index === null ? str(o.answer) : String(index);
+      // Not the text of an option: the answer may be given as a letter or index.
+      if (!choices.some((c) => k(c) === k(answer))) {
+        const letter = answer.match(/^\s*[(（]?([A-Ea-e])[)）.．]?\s*$/);
+        if (letter && choices.length) answer = choices["abcde".indexOf(letter[1].toLowerCase())] ?? "";
+        else if (index !== null) answer = choices[index] ?? choices[index - 1] ?? "";
+      }
       answer = clip(stripOptionLabel(answer), MAX_CHOICE);
       if (!answer) return { ok: false, problem: "multiple choice without an answer" };
       const before = choices.length;
