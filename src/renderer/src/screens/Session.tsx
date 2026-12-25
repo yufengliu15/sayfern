@@ -2,7 +2,7 @@
 // translation, model choice, streaming and the inspector.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EndSummary } from "../../../shared/api";
-import type { Correction, Difficulty, Language, SourceRef } from "../../../shared/records";
+import type { Correction, Difficulty, Language, SessionMeta, SourceRef } from "../../../shared/records";
 import { api, errorText } from "../api";
 import { Composer, type ComposerHandle } from "../components/Composer";
 import { EndSessionSheet } from "../components/EndSessionSheet";
@@ -46,6 +46,8 @@ export function SessionScreen({ id, language: appLanguage, navigate }: SessionSc
   const [summary, setSummary] = useState<EndSummary | null>(null);
   const [ending, setEnding] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // Title and difficulty changes still being saved, shown over the stored values in view.meta.
+  const [unsaved, setUnsaved] = useState<{ title?: Partial<SessionMeta>; difficulty?: Partial<SessionMeta> }>({});
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const composer = useRef<ComposerHandle>(null);
@@ -152,7 +154,7 @@ export function SessionScreen({ id, language: appLanguage, navigate }: SessionSc
     );
   }
 
-  const meta = view.meta;
+  const meta = { ...view.meta, ...unsaved.title, ...unsaved.difficulty };
   const L = meta.language ?? appLanguage;
   const info = app.languages.find((l) => l.id === L) ?? app.lang;
   const busy = chat.busy;
@@ -164,15 +166,23 @@ export function SessionScreen({ id, language: appLanguage, navigate }: SessionSc
     chat.send(input);
   };
 
-  const setDifficulty = async (difficulty: Difficulty) => {
-    if (difficulty === (meta.difficulty ?? 0)) return;
-    setView((v) => (v ? { ...v, meta: { ...v.meta, difficulty } } : v));
+  const changeMeta = async (field: "title" | "difficulty", change: Partial<SessionMeta>, save: () => Promise<SessionMeta>) => {
+    setUnsaved((u) => ({ ...u, [field]: change }));
     try {
-      const m = await api.setDifficulty(id, difficulty);
+      const m = await save();
       setView((v) => (v ? { ...v, meta: m } : v));
+      if (field === "title") void app.refreshSessions();
     } catch (e) {
       setNotice(errorText(e));
+    } finally {
+      // A newer change to the same field stays until its own save ends.
+      setUnsaved((u) => (u[field] === change ? { ...u, [field]: undefined } : u));
     }
+  };
+
+  const setDifficulty = (difficulty: Difficulty) => {
+    if (difficulty === (meta.difficulty ?? 0)) return;
+    void changeMeta("difficulty", { difficulty }, () => api.setDifficulty(id, difficulty));
   };
 
   const newTopic = () => {
@@ -180,17 +190,10 @@ export function SessionScreen({ id, language: appLanguage, navigate }: SessionSc
     if (!chat.newTopic()) setNotice(t("Connect a model in Settings to start"));
   };
 
-  const rename = async (title: string) => {
+  const rename = (title: string) => {
     const t = title.trim();
     if (!t || t === meta.title) return;
-    setView((v) => (v ? { ...v, meta: { ...v.meta, title: t } } : v));
-    try {
-      const m = await api.renameSession(id, t);
-      setView((v) => (v ? { ...v, meta: m } : v));
-      void app.refreshSessions();
-    } catch (e) {
-      setNotice(errorText(e));
-    }
+    void changeMeta("title", { title: t }, () => api.renameSession(id, t));
   };
 
   const end = async () => {
@@ -316,7 +319,7 @@ export function SessionScreen({ id, language: appLanguage, navigate }: SessionSc
             <SessionTools
               difficulty={meta.difficulty ?? 0}
               ruby={hasRuby(L) ? { on: ruby, language: L, onChange: setRuby } : undefined}
-              onDifficulty={(d) => void setDifficulty(d)}
+              onDifficulty={setDifficulty}
               onNewTopic={meta.kind === "chat" || meta.kind === "practice" ? newTopic : undefined}
               busy={busy}
               disabled={!app.model}

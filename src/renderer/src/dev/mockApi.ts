@@ -1330,6 +1330,12 @@ export function createMockApi(): SayfernApi {
     const k = range === "week" ? 1 : range === "month" ? 3 : 6;
     const corr = [...corrections.values()].filter((c) => c.language === language);
     const scale = fresh ? 0 : 1;
+    let streak = 0;
+    let longestStreak = 0;
+    for (const x of d) {
+      streak = x.activeMs > 0 ? streak + 1 : 0;
+      longestStreak = Math.max(longestStreak, streak);
+    }
     const stats: ProgressStats = {
       language,
       range,
@@ -1340,6 +1346,7 @@ export function createMockApi(): SayfernApi {
       distinctWords: scale * (language === "zh" ? 180 + days * 8 : 60 + days * 3),
       firstUsed: first,
       daily: d,
+      longestStreak,
       grammar: states,
       corrections: {
         total: corr.length + scale * (language === "zh" ? 5 : 2) * k,

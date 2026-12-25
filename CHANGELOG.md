@@ -33,6 +33,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - **Quiz grading** of written answers is told the level the quiz was written for.
 - **Russian and Vietnamese:** the tutor is no longer told about a `course` tool these languages do not have.
 - **Small windows (980 x 640).** The send button stayed outside the message box when the inspector was open; the update notice covered the recent sessions; the "New session" button was squashed.
+- **Exported data holds no API key.** The key of a local model server was written into the export in plain text.
+- **Sign-ins are kept when their file cannot be read.** The next sign-in used to replace all the others.
+- **Quiz.** Multiple choice could store the wrong option as the answer; the instruction could be hidden in the Chinese, Japanese, Korean and Russian interfaces; times and decimals ("3:30", "1.5 km") lost their start; a gap could split a word; repeated chapter headings gave the wrong chapter.
+- **Corrections.** Repeating the mistake no longer counts as fixed. Cards and the review list show one sentence instead of the whole paragraph, and a card hides the corrected word, not an earlier copy of it.
+- **Stop** works before the reply has started, and the stopped reply is stored once.
+- **Voice.** Text typed during transcription is kept, the mic button works from the keyboard, cancelling during the permission prompt cancels the recording, and in the chat a substitute voice no longer replaces the one you chose.
+- **Word lookup.** Better base forms in English, Spanish, Portuguese, Russian and Korean (hoped → hope, pido → pedir, casas → casa, foi → ser, 갑니다 → 가다).
+- **Importing texts.** Big5 files, unclosed furigana tags, capital accented letters, code in Markdown, footnotes and lines such as "[Anna]: Hello" are read correctly.
+- **Anki.** Readings such as 食べ物[たべもの], search in any letter case, dark mode on new card types, and a fresh sync after you change the linked decks or fields.
+- **Decks.** Definitions match the card's reading, "sol" is not found in "soldado", and old audio warnings go away.
+- **Settings and screens.** Profile edits are saved when you leave the screen; failed changes go back to the stored value; errors are shown and cleared; making a deck in onboarding no longer skips the level chat; the "all time" streak goes past 90 days.
+- **Appearance.** Switches and book covers are readable in dark themes, floating messages no longer jump, and reduced motion stops endless animations.
 
 ### Performance
 

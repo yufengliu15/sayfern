@@ -2,6 +2,7 @@
 // checkpoint, plus the reading session with the tutor on the right.
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Language, LibraryDoc, LibraryParagraph, SourceRef } from "../../../shared/records";
+import { sentenceAt } from "../../../shared/sentence";
 import { api, errorText } from "../api";
 import { AnnotatedText } from "../components/AnnotatedText";
 import { Composer } from "../components/Composer";
@@ -11,7 +12,7 @@ import { ModelPicker } from "../components/ModelPicker";
 import { KIND_NAME, Switch } from "../components/ui";
 import { useApp } from "../context";
 import { stopStream } from "../lib/chatStream";
-import { cjkClass, cls, fontOf, hasReadings, sentenceAt } from "../lib/format";
+import { cjkClass, cls, fontOf, hasReadings } from "../lib/format";
 import { useActivityTracker, useStoredFlag } from "../lib/hooks";
 import { useChat } from "../lib/useChat";
 import { grammarRoute, readerRoute, sessionRoute, type Navigate } from "../router";
@@ -44,6 +45,8 @@ export function ReaderScreen({ docId, paragraph, navigate }: ReaderScreenProps) 
   const [sessionId, setSessionId] = useState<string | undefined>();
   const [paneError, setPaneError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** A page failed to load: scrolling loads no more until the notice is dismissed (else it retries nonstop). */
+  const [paused, setPaused] = useState(false);
   const [sel, setSel] = useState<Sel | null>(null);
   const [savedPhrase, setSavedPhrase] = useState<"idle" | "saving" | "saved">("idle");
   const [flash, setFlash] = useState<number | null>(null);
@@ -158,7 +161,7 @@ export function ReaderScreen({ docId, paragraph, navigate }: ReaderScreenProps) 
   }, [paras]);
 
   const loadBefore = useCallback(async () => {
-    if (!doc || loading || first <= 0) return;
+    if (!doc || loading || paused || first <= 0) return;
     setLoading("before");
     try {
       const from = Math.max(0, first - CHUNK);
@@ -166,21 +169,27 @@ export function ReaderScreen({ docId, paragraph, navigate }: ReaderScreenProps) 
       const sc = scroller.current;
       if (sc) prependAnchor.current = { height: sc.scrollHeight, top: sc.scrollTop };
       setParas((cur) => [...list.filter((p) => p.index < (cur[0]?.index ?? Infinity)), ...cur]);
+    } catch (e) {
+      setNotice(errorText(e));
+      setPaused(true);
     } finally {
       setLoading(null);
     }
-  }, [doc, loading, first]);
+  }, [doc, loading, paused, first]);
 
   const loadAfter = useCallback(async () => {
-    if (!doc || loading || end >= doc.paragraphCount || !paras.length) return;
+    if (!doc || loading || paused || end >= doc.paragraphCount || !paras.length) return;
     setLoading("after");
     try {
       const list = await api.getParagraphs(doc.id, end, CHUNK);
       setParas((cur) => [...cur, ...list.filter((p) => p.index >= (cur[cur.length - 1]?.index ?? -1) + 1)]);
+    } catch (e) {
+      setNotice(errorText(e));
+      setPaused(true);
     } finally {
       setLoading(null);
     }
-  }, [doc, loading, end, paras.length]);
+  }, [doc, loading, paused, end, paras.length]);
 
   // Infinite scroll both ways
   useEffect(() => {
@@ -226,14 +235,21 @@ export function ReaderScreen({ docId, paragraph, navigate }: ReaderScreenProps) 
           return;
         }
         const range = s.getRangeAt(0);
-        const text = s.toString().replace(/\s+/g, " ").trim();
+        const raw = s.toString();
+        const text = raw.replace(/\s+/g, " ").trim();
         const host = (range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement)?.closest<HTMLElement>("[data-p]");
         if (!text || !host || !paper.current?.contains(host)) return setSel(null);
         const r = range.getBoundingClientRect();
         const p = Number(host.dataset.p);
-        const full = host.querySelector(".rd-t")?.textContent ?? "";
+        // Offset in the paragraph's text: what comes before the selection, without the readings above words.
+        const before = document.createRange();
+        before.selectNodeContents(host.querySelector(".rd-t")!);
+        before.setEnd(range.startContainer, range.startOffset);
+        const lead = before.cloneContents();
+        lead.querySelectorAll("rt, rp").forEach((el) => el.remove());
+        const offset = lead.textContent.length + raw.length - raw.trimStart().length;
         setSavedPhrase("idle");
-        setSel({ text: text.slice(0, 400), paragraph: p, offset: Math.max(0, full.indexOf(text)), x: r.left + r.width / 2, y: r.top });
+        setSel({ text: text.slice(0, 400), paragraph: p, offset, x: r.left + r.width / 2, y: r.top });
       }, 90);
     };
     document.addEventListener("selectionchange", update);
@@ -363,7 +379,14 @@ export function ReaderScreen({ docId, paragraph, navigate }: ReaderScreenProps) 
           <div className="banner bad floating" role="status">
             <Icon name="alert" size={15} />
             <span>{t(notice)}</span>
-            <button className="iconb sm" aria-label={t("Dismiss")} onClick={() => setNotice(null)}>
+            <button
+              className="iconb sm"
+              aria-label={t("Dismiss")}
+              onClick={() => {
+                setNotice(null);
+                setPaused(false);
+              }}
+            >
               <Icon name="x" size={14} />
             </button>
           </div>

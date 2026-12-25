@@ -522,6 +522,8 @@ export interface ProgressStats {
   firstUsed: WordUsage[];
   /** One entry per day in range (local dates, YYYY-MM-DD), oldest first. For "all", last 90 days. */
   daily: { date: string; activeMs: number }[];
+  /** Most days in a row with activeMs, over the whole range (for "all" also before `daily` starts). */
+  longestStreak: number;
   grammar: { introduced: number; with_help: number; independent: number };
   corrections: { total: number; byKind: Record<CorrectionKind, number> };
   anki?: { matureCount: number; usedInWriting: number; reviewedToday: number; syncedAt: number };

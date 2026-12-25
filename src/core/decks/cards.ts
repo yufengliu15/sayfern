@@ -6,7 +6,9 @@ import { hasRuby, LANGUAGE_META, SCRIPT_TEST, spaceSeparated } from "../../share
 import type { Language } from "../../shared/records";
 import { rubySegments } from "../../shared/ruby";
 import type { DeckAudioProvider, DeckCardStatus, DeckCardView, DeckRubySeg } from "../../shared/stage2";
+import { wordIndex } from "../agent/text";
 import type { AnkiNoteInput, AnkiNoteType, LanguageService } from "../contracts";
+import { lemmatize } from "../lang/lemma";
 
 /** A card as stored in the project file (audio = Anki media file names, not data). */
 export interface StoredCard extends Omit<DeckCardView, "audio"> {
@@ -25,7 +27,7 @@ ruby rt { font-family: -apple-system, "Helvetica Neue", sans-serif; font-size: 0
 .definition { font-size: 22px; margin-top: 10px; }
 .translation { font-size: 17px; color: #3d403a; margin-top: 6px; }
 .notes { font-size: 15px; color: #6b6d64; margin-top: 12px; }
-.nightMode .card, .night_mode .card { color: #ede8dc; background: #1c1e1b; }
+.card.nightMode, .card.night_mode { color: #ede8dc; background: #1c1e1b; }
 .nightMode .sentence b, .night_mode .sentence b { color: #a9c8b2; }
 .nightMode .translation, .night_mode .translation, .nightMode .reading, .night_mode .reading { color: #c9c3b5; }`;
 
@@ -113,7 +115,8 @@ export function itemProblem(language: Language, word: string): string | null {
 
 /**
  * Where an inflected word sits in a sentence, for languages written with spaces: the first token
- * whose lemma is the word, else one that shares a stem with it (hablar → hablé, Tisch → Tische).
+ * whose lemma is the word, else one that shares a stem with it (hablar → hablé, Tisch → Tische). Short
+ * words have no safe stem: only a known ending (run → running) or up to two more letters (bon → bonne).
  */
 function findInflected(tokens: Token[], word: string, language: Language): Token | undefined {
   const w = word.toLocaleLowerCase(LANGUAGE_META[language].bcp47);
@@ -121,7 +124,13 @@ function findInflected(tokens: Token[], word: string, language: Language): Token
   const byLemma = tokens.find((t) => t.isWord && (t.lemma ?? "").toLocaleLowerCase() === w);
   if (byLemma) return byLemma;
   const chars = [...w];
-  if (chars.length < 4) return undefined;
+  if (chars.length < 4) {
+    const matches = (x: string) => x.toLocaleLowerCase(LANGUAGE_META[language].bcp47) === w;
+    return (
+      tokens.find((t) => t.isWord && matches(lemmatize(language, t.text, matches) ?? "")) ??
+      tokens.find((t) => t.isWord && lower(t).startsWith(w) && t.text.length <= w.length + 2)
+    );
+  }
   const stem = chars.slice(0, Math.max(3, chars.length - 3)).join("");
   return tokens.find((t) => t.isWord && lower(t).startsWith(stem));
 }
@@ -283,7 +292,10 @@ export async function checkCard(raw: RawCard, ctx: CardContext, status: DeckCard
 
   let definition = raw.definition;
   if (!definition && entries.length) {
-    definition = entries[0].senses
+    // The entry with the card's reading: 长 is "long" (cháng) or "chief" (zhǎng), and Cháng is a surname.
+    const same = entries.filter((e) => n(e.reading) === n(reading));
+    const entry = same.find((e) => e.reading === reading) ?? same[0] ?? entries[0];
+    definition = entry.senses
       .slice(0, 3)
       .map((s) => s.glosses.slice(0, 2).join(", "))
       .join("; ");
@@ -330,7 +342,7 @@ async function checkPlainCard(raw: RawCard, ctx: CardContext, status: DeckCardSt
   const checks: string[] = [];
   const tag = LANGUAGE_META[language].bcp47;
   const tokens = await ctx.lang.annotate(language, raw.sentence);
-  let from = raw.sentence.toLocaleLowerCase(tag).indexOf(word.toLocaleLowerCase(tag));
+  let from = wordIndex(raw.sentence.toLocaleLowerCase(tag), word.toLocaleLowerCase(tag), language);
   let to = from + word.length;
   if (from < 0) {
     const tok = findInflected(tokens, word, language);

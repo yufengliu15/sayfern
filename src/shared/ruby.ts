@@ -40,12 +40,14 @@ const SYL =
 
 /** Split "fēngjǐng" / "pá shān" into exactly n syllables, or null. */
 function splitPinyin(reading: string, n: number): string[] | null {
-  const parts = reading.split(/[\s']+/).filter(Boolean);
+  const parts = reading.split(/[\s'’]+/).filter(Boolean);
   if (parts.length === n) return parts;
   const out: string[] = [];
   let strict = true;
-  const walk = (rest: string): boolean => {
+  // An apostrophe or a space always ends a syllable, and the next one may start with a vowel (Tiān'ānmén).
+  const walk = (rest: string, afterBreak = false): boolean => {
     if (!rest) return out.length === n;
+    if (rest[0] === "'") return walk(rest.slice(1), true);
     if (out.length >= n) return false;
     const m = rest.match(SYL);
     if (!m) return false;
@@ -55,14 +57,14 @@ function splitPinyin(reading: string, n: number): string[] | null {
       if (!SYL.test(piece) || piece.match(SYL)![0].length !== len) continue;
       // Pinyin writes an apostrophe before a vowel-initial syllable, so prefer consonant starts.
       if (out.length > 0 && /^[iuüvīíǐìūúǔùǖǘǚǜ]/i.test(piece)) continue; // never starts a syllable
-      if (strict && out.length > 0 && /^[aeoāáǎàēéěèōóǒò]/i.test(piece)) continue;
+      if (strict && !afterBreak && out.length > 0 && /^[aeoāáǎàēéěèōóǒò]/i.test(piece)) continue;
       out.push(piece);
       if (walk(rest.slice(len))) return true;
       out.pop();
     }
     return false;
   };
-  const joined = parts.join("");
+  const joined = parts.join("'");
   if (walk(joined)) return out;
   strict = false;
   out.length = 0;

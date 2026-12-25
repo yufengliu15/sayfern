@@ -262,6 +262,8 @@ async function runLoop(deps: TutorDeps, li: LoopInput): Promise<ChatMessage> {
   let committed = transcript.length;
   let completedIterations = 0;
   let text = "";
+  /** text.length after the last fully completed iteration: the transcript already holds that much of the reply. */
+  let committedText = 0;
   const usage: UsageTotals = { input: 0, output: 0, cost: 0 };
   const activity: ToolActivity[] = [];
   let failure: TurnFailure | null = null;
@@ -367,6 +369,7 @@ async function runLoop(deps: TutorDeps, li: LoopInput): Promise<ChatMessage> {
       }
       transcript.push(message, ...results);
       committed = transcript.length;
+      committedText = text.length;
       completedIterations++;
 
       if (calls.length === 0) break;
@@ -414,7 +417,7 @@ async function runLoop(deps: TutorDeps, li: LoopInput): Promise<ChatMessage> {
   // - A failed turn is rolled back whole, so Retry starts clean (tool results already recorded stay recorded).
   // - A stopped turn stays: the learner still sees their message and the partial reply, so the tutor must too.
   let finalTranscript = transcript.slice(0, committed);
-  if (failure?.aborted && !empty) finalTranscript = [...transcript.slice(0, committed), stoppedTail(model, text, deps.now())];
+  if (failure?.aborted && !empty) finalTranscript = [...transcript.slice(0, committed), stoppedTail(model, text.slice(committedText), deps.now())];
   else if (failure) finalTranscript = base;
 
   const tutor: ChatMessage = {
@@ -448,7 +451,8 @@ const EVIDENCE_TOOL = "record_evidence";
 export const STOPPED_NOTE = "(The learner stopped this reply before it was written.)";
 
 /**
- * The assistant message that closes a stopped turn in the transcript: the partial reply the learner saw.
+ * The assistant message that closes a stopped turn in the transcript: the part of the reply the learner saw
+ * that is not in a completed iteration.
  * After completed tool iterations the transcript already ends on a tool result, which a provider accepts
  * an assistant message after; with no text at all a short note keeps user and assistant turns alternating.
  */

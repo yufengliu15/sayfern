@@ -129,6 +129,9 @@ const electronOnly: Pick<SayfernApi, ElectronOnlyMethod> = {
         const next = buildApp();
         sayfern = next;
         await initApp(next);
+        // The language and theme settings are gone: back to the defaults.
+        void refreshMenu();
+        void refreshTheme();
         erasing = null;
       }
     })();
@@ -244,7 +247,7 @@ async function checkUpdatesNow(locale: UiLocale): Promise<void> {
 
 let menuLocale: UiLocale | null = null;
 
-/** Rebuilds the menu when the interface language changed (startup and after setSettings). */
+/** Rebuilds the menu when the interface language changed (startup, after setSettings and after an erase). */
 async function refreshMenu(): Promise<void> {
   const locale = await sayfern.settings.locale().catch((): UiLocale => "en");
   if (locale === menuLocale) return;

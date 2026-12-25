@@ -105,7 +105,7 @@ export function CorrectionsTab({ language, navigate }: CorrectionsTabProps) {
     setQ("");
   };
 
-  if (error && !list) {
+  if (error && !list?.total) {
     return (
       <p className="err">
         <Icon name="alert" size={15} /> {t(error)}
@@ -197,6 +197,12 @@ export function CorrectionsTab({ language, navigate }: CorrectionsTabProps) {
           </span>
         )}
       </div>
+
+      {error && (
+        <p className="err" role="alert">
+          <Icon name="alert" size={15} /> {t(error)}
+        </p>
+      )}
 
       <div className="rv-body">
         <ul className="rv-list" aria-busy={!list}>

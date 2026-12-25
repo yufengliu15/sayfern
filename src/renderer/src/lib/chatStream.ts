@@ -16,6 +16,8 @@ export interface SendInput {
 export interface StreamState {
   sessionId: string;
   requestId?: string;
+  /** Stop was pressed before the request had an id: it is aborted as soon as the id arrives. */
+  stopping?: boolean;
   /**
    * Optimistic learner message, replaced by the canonical copy on `user_saved`.
    * Absent for turns main started on its own (the tutor's opening line).
@@ -52,6 +54,14 @@ function patch(sessionId: string, p: Partial<StreamState>) {
   if (cur) put(sessionId, { ...cur, ...p });
 }
 
+/** The id arrives with the call's result or with the turn's first event, whichever is first. */
+function setRequestId(sessionId: string, requestId: string) {
+  const cur = streams.get(sessionId);
+  if (!cur || cur.requestId) return;
+  patch(sessionId, { requestId });
+  if (cur.stopping) void api.abort(requestId);
+}
+
 function emitView(sessionId: string, view: SessionView) {
   for (const l of viewListeners) l(sessionId, view);
 }
@@ -69,19 +79,19 @@ function handle(e: ChatEvent) {
     streams.set(e.sessionId, s);
   }
   if (s.requestId && s.requestId !== e.requestId) return;
-  if (!s.requestId) s.requestId = e.requestId;
+  setRequestId(e.sessionId, e.requestId);
   switch (e.type) {
     case "user_saved":
-      patch(e.sessionId, { user: e.message, saved: true, requestId: e.requestId });
+      patch(e.sessionId, { user: e.message, saved: true });
       break;
     case "delta":
-      patch(e.sessionId, { text: s.text + e.text, requestId: e.requestId });
+      patch(e.sessionId, { text: s.text + e.text });
       break;
     case "tool":
-      patch(e.sessionId, { tools: [...s.tools, e.activity], requestId: e.requestId });
+      patch(e.sessionId, { tools: [...s.tools, e.activity] });
       break;
     case "correction":
-      patch(e.sessionId, { corrections: [...s.corrections, e.correction], requestId: e.requestId });
+      patch(e.sessionId, { corrections: [...s.corrections, e.correction] });
       break;
     case "done":
       put(e.sessionId, undefined);
@@ -118,8 +128,7 @@ export async function sendMessage(sessionId: string, input: SendInput, model: Mo
     put(sessionId, { sessionId, saved: true, text: "", tools: [], corrections: [], input, model });
     try {
       const { requestId } = await api.send(sessionId, input, model);
-      const cur = streams.get(sessionId);
-      if (cur && !cur.requestId) patch(sessionId, { requestId });
+      setRequestId(sessionId, requestId);
     } catch (err) {
       patch(sessionId, { error: errorText(err) });
     }
@@ -137,8 +146,7 @@ export async function sendMessage(sessionId: string, input: SendInput, model: Mo
   put(sessionId, { sessionId, user, saved: false, text: "", tools: [], corrections: [], input, model });
   try {
     const { requestId } = await api.send(sessionId, input, model);
-    const cur = streams.get(sessionId);
-    if (cur && !cur.requestId) patch(sessionId, { requestId });
+    setRequestId(sessionId, requestId);
   } catch (err) {
     patch(sessionId, { error: errorText(err) });
   }
@@ -151,8 +159,7 @@ export async function requestNewTopic(sessionId: string, model: ModelRef): Promi
   put(sessionId, { sessionId, saved: true, text: "", tools: [], corrections: [], model });
   try {
     const { requestId } = await api.newTopic(sessionId, model);
-    const cur = streams.get(sessionId);
-    if (cur && !cur.requestId) patch(sessionId, { requestId });
+    setRequestId(sessionId, requestId);
   } catch (err) {
     patch(sessionId, { error: errorText(err) });
   }
@@ -174,7 +181,7 @@ export function retryLast(sessionId: string, fallback?: { text: string; model?: 
 export function stopStream(sessionId: string): void {
   const s = streams.get(sessionId);
   if (s?.requestId) void api.abort(s.requestId);
-  else if (s) put(sessionId, undefined);
+  else if (s) patch(sessionId, { stopping: true });
 }
 
 export function dismissStreamError(sessionId: string): void {

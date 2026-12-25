@@ -108,8 +108,9 @@ export class JsonFile<T> {
 
   /** Writes a pending touch() now. Resolves when every queued write is on disk. */
   async flush(): Promise<void> {
+    // A touch() still in the queue marks the file dirty only when it runs.
+    await this.queue;
     if (this.dirty && !this.removed) await this.update(() => undefined);
-    else await this.queue;
   }
 
   /** Deletes the file after pending writes finish; later updates fail. */

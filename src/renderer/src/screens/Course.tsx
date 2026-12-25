@@ -312,8 +312,8 @@ function UnitCard({ unit, index, fontClass, busy, disabled, onOpen }: { unit: Un
 
 function UnitDrawer({ unit, fontClass, busy, onStart, onClose }: { unit: UnitView; fontClass: string; busy: boolean; onStart: (explain: boolean) => void; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => ref.current?.focus(), []);
   useEffect(() => {
-    ref.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !busy) onClose();
     };

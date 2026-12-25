@@ -467,6 +467,7 @@ export class DeckService implements DeckApi {
       f.status = "planning";
       f.activity = "Writing new samples";
       delete f.error;
+      delete f.lastError;
       f.updatedAt = this.deps.now();
     });
     this.startJob(projectId, async (signal) => {
@@ -733,7 +734,7 @@ export class DeckService implements DeckApi {
           } else problems.push(r.error);
         }
         card.audioKeys = keys;
-        if (problems.length && !signal.aborted) card.checks = [...card.checks.filter((c) => !c.startsWith("No audio")), `No audio: ${problems[0]}`];
+        if (!signal.aborted) card.checks = [...card.checks.filter((c) => !c.startsWith("No audio")), ...(problems.length ? [`No audio: ${problems[0]}`] : [])];
         onProgress?.(++done);
       }
     };

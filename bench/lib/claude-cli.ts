@@ -1,7 +1,7 @@
 // One-shot `claude -p` calls for the bench's own helpers (judge, simulated learner).
 // They run outside the recording proxy, so they never count toward either harness.
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -18,7 +18,7 @@ export function runClaude(call: ClaudeCall, prompt: string): Promise<string> {
   for (const k of ["ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"]) {
     env[k] = call.model;
   }
-  return new Promise((resolve, reject) => {
+  return new Promise<string>((resolve, reject) => {
     const child = spawn(call.command, ["-p", "--output-format", "json", "--model", call.model, "--max-turns", "1"], {
       cwd,
       env,
@@ -41,5 +41,5 @@ export function runClaude(call: ClaudeCall, prompt: string): Promise<string> {
       }
     });
     child.stdin.end(prompt);
-  });
+  }).finally(() => rmSync(cwd, { recursive: true, force: true }));
 }

@@ -4,9 +4,10 @@ import { memo, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, 
 import type { Token } from "../../../shared/lang";
 import type { Language, SourceRef } from "../../../shared/records";
 import { annotateCached, peekAnnotation } from "../lib/cache";
-import { cls, sentenceAt, fontOf } from "../lib/format";
+import { cls, fontOf } from "../lib/format";
 import { t as tr } from "../i18n";
 import { rubySegments } from "../../../shared/ruby";
+import { sentenceAt } from "../../../shared/sentence";
 import { openWordPopover, scheduleCloseWordPopover, useWordPopover, closeWordPopover, cancelCloseWordPopover } from "./WordPopover";
 
 export interface AnnotatedTextProps {

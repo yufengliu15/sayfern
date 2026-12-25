@@ -176,6 +176,8 @@ export class Recorder {
   private stream: MediaStream | null = null;
   private chunks: Blob[] = [];
   private startedAt = 0;
+  /** Goes up on every start and cancel, so a start still waiting for permission can tell it was cancelled. */
+  private attempt = 0;
   private limit: number | undefined;
   private done: ((r: Recording | null) => void) | null = null;
 
@@ -183,18 +185,31 @@ export class Recorder {
     return !!this.rec;
   }
 
-  /** Asks for the microphone (macOS prompts once) and starts recording. `onLimit` runs at RECORD_MAX_MS. */
-  async start(onLimit: () => void): Promise<void> {
-    if (this.rec) return;
-    if (!(await api.requestMicrophone().catch(() => false))) throw new Error(msg("Sayfern can't use the microphone. Allow it in System Settings > Privacy & Security > Microphone."));
+  /**
+   * Asks for the microphone (macOS prompts once) and starts recording. `onLimit` runs at RECORD_MAX_MS.
+   * False when it was cancelled while waiting for permission.
+   */
+  async start(onLimit: () => void): Promise<boolean> {
+    if (this.rec) return true;
+    const attempt = ++this.attempt;
+    const allowed = await api.requestMicrophone().catch(() => false);
+    if (attempt !== this.attempt) return false;
+    if (!allowed) throw new Error(msg("Sayfern can't use the microphone. Allow it in System Settings > Privacy & Security > Microphone."));
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") throw new Error(msg("This window can't record audio."));
+    let stream: MediaStream;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     } catch {
+      if (attempt !== this.attempt) return false;
       throw new Error(msg("Sayfern can't use the microphone. Allow it in System Settings > Privacy & Security > Microphone."));
     }
+    if (attempt !== this.attempt) {
+      stream.getTracks().forEach((t) => t.stop());
+      return false;
+    }
+    this.stream = stream;
     const mimeType = PREFERRED.find((m) => MediaRecorder.isTypeSupported?.(m));
-    const rec = new MediaRecorder(this.stream, mimeType ? { mimeType } : undefined);
+    const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
     this.chunks = [];
     rec.ondataavailable = (e) => {
       if (e.data.size) this.chunks.push(e.data);
@@ -212,6 +227,7 @@ export class Recorder {
     this.startedAt = performance.now();
     rec.start();
     this.limit = window.setTimeout(onLimit, RECORD_MAX_MS);
+    return true;
   }
 
   /** Stops and returns the clip (null when nothing was recorded). */
@@ -225,6 +241,7 @@ export class Recorder {
   }
 
   cancel(): void {
+    this.attempt++;
     const rec = this.rec;
     if (!rec) return;
     this.done = null;

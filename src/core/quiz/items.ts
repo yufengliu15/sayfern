@@ -4,9 +4,10 @@
 // the answer sentence (built locally by segmenting the answer when needed), written and scenario
 // items have a model answer and a rubric.
 import type { Token } from "../../shared/lang";
+import { spaceSeparated } from "../../shared/languages";
 import type { Language } from "../../shared/records";
 import type { QuizAnswer, QuizFormat, QuizQuestion } from "../../shared/stage2";
-import { arr, canonicalGrammarId, obj, str } from "../agent/text";
+import { arr, canonicalGrammarId, obj, str, wordIndex } from "../agent/text";
 
 export const QUIZ_FORMATS: readonly QuizFormat[] = ["multiple_choice", "cloze", "ordering", "written", "scenario"];
 export const GAP = "___";
@@ -72,9 +73,9 @@ export function keyOf(normalize: (s: string) => string, s: string): string {
   return normalize(s).toLowerCase();
 }
 
-/** "A. 还" / "1) 还" / "(B) 还" → "还". */
+/** "A. 还" / "1) 还" / "(B) 还" → "还". Times, decimals and abbreviations stay: "3:30", "1.5 km", "a.m.". */
 export function stripOptionLabel(s: string): string {
-  return s.replace(/^\s*[(（]?[A-Da-d1-5][)）.．、:：]\s*/, "").trim();
+  return s.replace(/^\s*[(（]?(?:[A-Da-d](?!\.[A-Za-z]\.)|[1-5](?![.．:：]\d))[)）.．、:：]\s*/, "").trim();
 }
 
 /** Small deterministic PRNG (mulberry32) seeded from a string, for reproducible shuffles in tests. */
@@ -123,6 +124,22 @@ export function normalizeGaps(text: string): { text: string; gaps: number } {
     return GAP;
   });
   return { text: out, gaps };
+}
+
+/** Where to cut the cloze gap for `answer`: where it is a word of its own, so the gap never splits another word. -1: nowhere. */
+function clozeIndex(text: string, answer: string, ctx: ValidateContext): number {
+  if (spaceSeparated(ctx.language)) {
+    const at = wordIndex(text, answer, ctx.language);
+    // A Korean particle or ending is a fair gap, and never stands alone.
+    return at < 0 && ctx.language === "ko" ? text.indexOf(answer) : at;
+  }
+  const tokens = ctx.segment(text);
+  const starts = new Set(tokens.map((t) => t.start));
+  const ends = new Set(tokens.map((t) => t.end));
+  for (let at = text.indexOf(answer); at >= 0; at = text.indexOf(answer, at + 1)) {
+    if (starts.has(at) && ends.has(at + answer.length)) return at;
+  }
+  return text.indexOf(answer);
 }
 
 /**
@@ -246,8 +263,9 @@ export function validateItem(raw: unknown, expected: QuizFormat | undefined, ctx
       const answer = clip(str(o.answer), 40);
       if (!answer || answer.includes(GAP)) return { ok: false, problem: "cloze without an answer" };
       let { text: gapped, gaps } = normalizeGaps(text);
-      if (gaps === 0 && gapped && gapped.includes(answer)) {
-        gapped = gapped.replace(answer, GAP);
+      const at = gaps === 0 ? clozeIndex(gapped, answer, ctx) : -1;
+      if (at >= 0) {
+        gapped = gapped.slice(0, at) + GAP + gapped.slice(at + answer.length);
         gaps = 1;
         repairs.push("made the gap from the answer");
       }

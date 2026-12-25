@@ -9,7 +9,7 @@ import type {
   ProgressStats,
   WordUsage,
 } from "../../shared/records";
-import { lastDates, localDate } from "./dates";
+import { lastDates, localDate, nextDate } from "./dates";
 import type { ActivityEntry, WritingRow } from "./files";
 
 export const CORRECTION_KINDS: readonly CorrectionKind[] = ["grammar", "typo", "speaking"];
@@ -33,6 +33,20 @@ export interface ProgressInputs {
   /** Corrections for `language`. */
   corrections: Correction[];
   anki?: AnkiSnapshot | null;
+}
+
+/** Most days in a row with active practice time. */
+function longestStreak(perDay: Map<string, number>): number {
+  let best = 0;
+  let cur = 0;
+  let next = "";
+  for (const date of [...perDay.keys()].sort()) {
+    if (perDay.get(date)! <= 0) continue;
+    cur = date === next ? cur + 1 : 1;
+    next = nextDate(date);
+    best = Math.max(best, cur);
+  }
+  return best;
 }
 
 export function computeProgress(i: ProgressInputs): ProgressStats {
@@ -93,6 +107,7 @@ export function computeProgress(i: ProgressInputs): ProgressStats {
     distinctWords: distinct.size,
     firstUsed,
     daily,
+    longestStreak: longestStreak(perDay),
     grammar,
     corrections: { total, byKind },
   };

@@ -3,7 +3,7 @@
 import { msg, type Translator } from "../../shared/i18n";
 import { LANGUAGE_META, leaksTargetScript } from "../../shared/languages";
 import type { Language } from "../../shared/records";
-import { clozeFront, type AnkiCardDraft, type AnkiCardStyle, type ReviewItem } from "../../shared/stage2";
+import { clozeFront, gapIndex, type AnkiCardDraft, type AnkiCardStyle, type ReviewItem } from "../../shared/stage2";
 import type { AnkiNoteInput, AnkiNoteType } from "../contracts";
 import { revisedText } from "./list";
 
@@ -13,7 +13,7 @@ const CSS = `.card { font-family: -apple-system, "Helvetica Neue", sans-serif; f
 .prompt { font-size: 22px; }
 .explanation { margin-top: 14px; font-size: 16px; color: #3d403a; }
 .source { margin-top: 10px; font-size: 12px; color: #6b6d64; }
-.nightMode .card, .night_mode .card { color: #ede8dc; background: #1c1e1b; }
+.card.nightMode, .card.night_mode { color: #ede8dc; background: #1c1e1b; }
 .nightMode .sentence b, .nightMode .cloze, .night_mode .cloze { color: #a9c8b2; }
 .nightMode .explanation, .night_mode .explanation { color: #c9c3b5; }`;
 
@@ -116,6 +116,7 @@ function baseDraft(item: ReviewItem, style: AnkiCardStyle, tr: Pick<Translator, 
     style,
     back: revisedText(item.revised),
     gap: item.revised.fixed,
+    gapAt: item.revised.before.length,
     explanation: item.correction.explanation,
     source: sourceLabel(item, tr),
     tags: tagsFor(item),
@@ -125,7 +126,7 @@ function baseDraft(item: ReviewItem, style: AnkiCardStyle, tr: Pick<Translator, 
 export function clozeDraft(item: ReviewItem, gloss?: string, language?: Language, tr: Pick<Translator, "t" | "locale" | "date" | "language"> = ENGLISH): AnkiCardDraft {
   const base = baseDraft(item, "cloze", tr);
   const hint = clozeHint(item, gloss, language, tr);
-  return { ...base, hint, front: clozeFront(base.back, base.gap, hint) };
+  return { ...base, hint, front: clozeFront(base.back, base.gap, hint, base.gapAt) };
 }
 
 /** Situation card with the prompt supplied (model) or built from the explanation (fallback). */
@@ -199,7 +200,7 @@ export function draftProblem(d: AnkiCardDraft): string | null {
 
 export function noteFor(d: AnkiCardDraft, deck: string): AnkiNoteInput {
   const type = noteTypeFor(d.style);
-  const at = d.gap ? d.back.indexOf(d.gap) : -1;
+  const at = gapIndex(d.back, d.gap, d.gapAt);
   const before = at >= 0 ? d.back.slice(0, at) : d.back;
   const after = at >= 0 ? d.back.slice(at + d.gap.length) : "";
   const common = { Explanation: escapeHtml(d.explanation.trim()), Source: escapeHtml(d.source.trim()) };

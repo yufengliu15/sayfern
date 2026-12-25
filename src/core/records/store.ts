@@ -728,8 +728,11 @@ export class JsonRecordsStore implements RecordsStore {
         recount.set(`${s.meta.id}\u0000${m.id}`, { words: wordsOf(m).map((w) => w.trim()).filter((w) => w !== ""), sentence: m.text });
       }
     }
+    /** Uses per word in the rows as they were counted before. */
+    const counted = new Map<string, number>();
     const rows = await this.writingFile(language).update((list) => {
       for (const r of list) {
+        for (const w of r.words) counted.set(w, (counted.get(w) ?? 0) + 1);
         const fresh = recount.get(`${r.sessionId}\u0000${r.messageId}`);
         if (fresh) r.words = fresh.words;
       }
@@ -759,6 +762,15 @@ export class JsonRecordsStore implements RecordsStore {
             firstSentence: sentence,
           });
         }
+      }
+      // Uses in deleted sessions have no row left to recount (deleteSession keeps the usage): carry them over.
+      const messages = new Set(rows.map((r) => `${r.sessionId}\u0000${r.messageId}`));
+      for (const [word, before] of old) {
+        const kept = before.count - (counted.get(word) ?? 0);
+        if (kept <= 0) continue;
+        const u = usage.get(word);
+        const first = u && messages.has(`${before.firstSessionId}\u0000${before.firstMessageId}`) ? u : before;
+        usage.set(word, { ...first, count: kept + (u?.count ?? 0) });
       }
     });
     await this.wordFilterFile.update((keys) => {

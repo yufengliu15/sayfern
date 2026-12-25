@@ -22,7 +22,10 @@ export function LibraryScreen({ language, navigate }: LibraryScreenProps) {
   const app = useApp();
   const L = app.lang.fontClass;
   const [docs, setDocs] = useState<LibraryDoc[] | null>(null);
-  const [words, setWords] = useState<SavedWord[]>([]);
+  const [allWords, setWords] = useState<SavedWord[]>([]);
+  // Removed words are hidden at once; one that couldn't be deleted shows again.
+  const [removed, setRemoved] = useState<string[]>([]);
+  const words = allWords.filter((w) => !removed.includes(w.id));
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<LibraryHit[] | null>(null);
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -221,8 +224,13 @@ export function LibraryScreen({ language, navigate }: LibraryScreenProps) {
                     aria-label={t("Remove {word} from saved words", { word: w.word })}
                     title={t("Remove")}
                     onClick={async () => {
-                      setWords((list) => list.filter((x) => x.id !== w.id));
-                      await api.deleteSavedWord(w.id).catch((e) => setNotice({ text: errorText(e), bad: true }));
+                      setRemoved((ids) => [...ids, w.id]);
+                      try {
+                        await api.deleteSavedWord(w.id);
+                      } catch (e) {
+                        setRemoved((ids) => ids.filter((x) => x !== w.id));
+                        setNotice({ text: errorText(e), bad: true });
+                      }
                     }}
                   >
                     <Icon name="x" size={15} />

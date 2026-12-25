@@ -11,7 +11,7 @@ import {
   type ReviewKindFilter,
   type ReviewStatusFilter,
 } from "../../../shared/stage2";
-import { sentenceAt } from "../lib/format";
+import { sentenceAt } from "../../../shared/sentence";
 import { LANGUAGE_META } from "../../../shared/languages";
 import { everyLanguage, MOCK_DAY, MOCK_HOUR, MOCK_MIN, mockClone, mockWait, type MockWorld } from "./mockWorld";
 
@@ -138,6 +138,7 @@ export function createReviewMock(world: MockWorld): ReviewApi {
     style,
     back: revised(it),
     gap: it.revised.fixed,
+    gapAt: it.revised.before.length,
     explanation: it.correction.explanation,
     source: source(it),
     tags: ["sayfern", `sayfern::${it.correction.kind}`, ...(it.correction.grammarId ? [it.correction.grammarId] : [])],
@@ -203,7 +204,7 @@ export function createReviewMock(world: MockWorld): ReviewApi {
           cards: items.map((it) => {
             const b = base(it, "cloze");
             const hint = hintFor(it);
-            return { ...b, hint, front: clozeFront(b.back, b.gap, hint) };
+            return { ...b, hint, front: clozeFront(b.back, b.gap, hint, b.gapAt) };
           }),
           skipped,
         };

@@ -239,6 +239,7 @@ function LevelCard({ info, navigate }: { info: LanguageInfo; navigate: Navigate 
     setSelf(level);
     if (!level) return;
     setBusy("self");
+    setError(null);
     try {
       await api.setSelfLevel(info.id, level);
       await load();
@@ -251,6 +252,7 @@ function LevelCard({ info, navigate }: { info: LanguageInfo; navigate: Navigate 
 
   const place = async (band: LevelBand) => {
     setBusy("place");
+    setError(null);
     try {
       const v = await api.startPlacement(info.id, band);
       if (info.id !== app.language) app.setLanguage(info.id);
@@ -348,8 +350,24 @@ function AboutTab({ navigate }: { navigate: Navigate }) {
   const app = useApp();
   const [p, setP] = useState<LearnerProfile | null>(null);
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [loadError, setLoadError] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const latest = useRef<LearnerProfile | null>(null);
+  const unsaved = useRef(false);
+
+  const save = async () => {
+    window.clearTimeout(timer.current);
+    if (!unsaved.current) return;
+    unsaved.current = false;
+    const v = latest.current!;
+    try {
+      await api.setProfile({ name: v.name, about: v.about, goals: v.goals });
+      setState("saved");
+    } catch {
+      unsaved.current = true;
+      setState("error");
+    }
+  };
 
   useEffect(() => {
     api
@@ -358,8 +376,8 @@ function AboutTab({ navigate }: { navigate: Navigate }) {
         latest.current = x;
         setP(x);
       })
-      .catch(() => setState("error"));
-    return () => window.clearTimeout(timer.current);
+      .catch((e) => setLoadError(errorText(e)));
+    return () => void save(); // leaving before the timer runs
   }, []);
 
   const change = (patch: Partial<LearnerProfile>) => {
@@ -369,18 +387,17 @@ function AboutTab({ navigate }: { navigate: Navigate }) {
     latest.current = next;
     setP(next);
     setState("saving");
+    unsaved.current = true;
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(async () => {
-      const v = latest.current!;
-      try {
-        await api.setProfile({ name: v.name, about: v.about, goals: v.goals });
-        setState("saved");
-      } catch {
-        setState("error");
-      }
-    }, 650);
+    timer.current = window.setTimeout(save, 650);
   };
 
+  if (loadError)
+    return (
+      <p className="err" role="alert">
+        <Icon name="alert" size={15} /> {t(loadError)}
+      </p>
+    );
   if (!p) return null;
   return (
     <>
@@ -802,7 +819,15 @@ function DictionariesTab() {
 
   useEffect(() => {
     for (const l of app.languages) void api.dictionaryStatus(l.id).then((s) => setStatus((cur) => ({ ...cur, [l.id]: s })));
-    return api.onDictionaryProgress((p) => setProgress((cur) => ({ ...cur, [p.language]: p })));
+    return api.onDictionaryProgress((p) => {
+      setProgress((cur) => ({ ...cur, [p.language]: p }));
+      if (p.phase !== "done" && p.phase !== "error") return;
+      // Downloads Sayfern starts by itself end here, not in install().
+      void api.dictionaryStatus(p.language).then((s) => {
+        setStatus((cur) => ({ ...cur, [p.language]: s }));
+        setProgress((cur) => (cur[p.language] === p ? { ...cur, [p.language]: undefined } : cur));
+      });
+    });
   }, [app.languages]);
 
   const install = async (l: Language) => {
@@ -872,7 +897,7 @@ function DictionariesTab() {
                 </div>
               </div>
             )}
-            {(errors[l.id] || s?.error) && (
+            {!p && (errors[l.id] || s?.error) && (
               <p className="err">
                 <Icon name="alert" size={15} /> {t(errors[l.id] ?? s?.error ?? "")}
               </p>
@@ -962,7 +987,7 @@ function VoiceTab() {
   };
 
   const add = async () => {
-    if (!key.trim()) return;
+    if (busy || !key.trim()) return;
     if (await run(() => api.addElevenLabsAccount(key, label))) {
       setKey("");
       setLabel("");

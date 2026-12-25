@@ -20,11 +20,11 @@ export function UnitStart({ unit, fontClass, busy, onStart, onClose }: UnitStart
   useEffect(() => {
     ref.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !busy) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, busy]);
 
   return (
     <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>

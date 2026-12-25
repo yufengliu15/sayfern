@@ -1,6 +1,6 @@
 // Shared plumbing for downloadable dictionaries: persistence, lazy loading,
 // single-flight install with progress, status.
-import { promises as fsp } from "node:fs";
+import { existsSync, promises as fsp } from "node:fs";
 import path from "node:path";
 import type { DictEntry, DictionaryProgress, DictionaryStatus } from "../../shared/lang";
 import type { Language } from "../../shared/records";
@@ -77,7 +77,7 @@ export interface DictionaryInfo {
 
 /**
  * Base for dictionaries stored as `<dir>/<file>` (rows) + `<dir>/meta.json`.
- * meta.json is written last, so its presence means "installed".
+ * meta.json is written last, so both files present means "installed".
  */
 export abstract class StoredDictionary<Row> implements DictionaryProvider {
   protected readonly fetchFn: FetchFn;
@@ -115,7 +115,8 @@ export abstract class StoredDictionary<Row> implements DictionaryProvider {
   private readMeta(): Promise<Meta | null> {
     if (this.meta !== undefined) return Promise.resolve(this.meta);
     this.metaPromise ??= readJson<Meta>(this.metaPath).then((m) => {
-      this.meta = m && m.format === FORMAT ? m : null;
+      // Without its data file the dictionary is not installed, so installing again downloads it.
+      this.meta = m && m.format === FORMAT && existsSync(this.dataPath) ? m : null;
       return this.meta;
     });
     return this.metaPromise;

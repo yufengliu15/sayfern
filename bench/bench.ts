@@ -32,6 +32,9 @@ import type { BlockResult } from "./lib/runner";
 import { blockOk, runAll } from "./lib/runner";
 import { loadScenarios } from "./lib/scenarios";
 
+/** Options without a value: the next argument is not theirs ("judge --all <run-id>"). */
+const SWITCHES = new Set(["all", "judge", "no-bodies"]);
+
 function flags(argv: string[]): { pos: string[]; opt: Record<string, string | true> } {
   const pos: string[] = [];
   const opt: Record<string, string | true> = {};
@@ -40,7 +43,7 @@ function flags(argv: string[]): { pos: string[]; opt: Record<string, string | tr
     if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=", 2);
       if (v !== undefined) opt[k] = v;
-      else if (argv[i + 1] && !argv[i + 1].startsWith("--")) opt[k] = argv[++i];
+      else if (!SWITCHES.has(k) && argv[i + 1] && !argv[i + 1].startsWith("--")) opt[k] = argv[++i];
       else opt[k] = true;
     } else pos.push(a);
   }

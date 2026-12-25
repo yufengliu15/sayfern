@@ -15,7 +15,10 @@ const NAMED: Record<string, string> = {
   egrave: "è", eacute: "é", ecirc: "ê", euml: "ë", igrave: "ì", iacute: "í", icirc: "î", iuml: "ï",
   ntilde: "ñ", ograve: "ò", oacute: "ó", ocirc: "ô", ouml: "ö", otilde: "õ", oslash: "ø",
   ugrave: "ù", uacute: "ú", ucirc: "û", uuml: "ü", yacute: "ý", yuml: "ÿ", szlig: "ß",
-  Agrave: "À", Aacute: "Á", Acirc: "Â", Auml: "Ä", Eacute: "É", Ouml: "Ö", Uuml: "Ü", Ccedil: "Ç",
+  Agrave: "À", Aacute: "Á", Acirc: "Â", Auml: "Ä", Atilde: "Ã", Aring: "Å", Ccedil: "Ç",
+  Egrave: "È", Eacute: "É", Ecirc: "Ê", Euml: "Ë", Igrave: "Ì", Iacute: "Í", Icirc: "Î", Iuml: "Ï",
+  Ntilde: "Ñ", Ograve: "Ò", Oacute: "Ó", Ocirc: "Ô", Ouml: "Ö", Otilde: "Õ", Oslash: "Ø",
+  Ugrave: "Ù", Uacute: "Ú", Ucirc: "Û", Uuml: "Ü", Yacute: "Ý", Yuml: "Ÿ",
 };
 
 /** Decodes named (common set) and numeric character references. Unknown names are left as is. */
@@ -27,8 +30,8 @@ export function decodeEntities(s: string): string {
       if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return "�";
       return String.fromCodePoint(code);
     }
-    const hit = NAMED[body] ?? NAMED[body.toLowerCase()];
-    return hit ?? m;
+    const name = Object.hasOwn(NAMED, body) ? body : body.toLowerCase();
+    return Object.hasOwn(NAMED, name) ? NAMED[name] : m;
   });
 }
 
@@ -141,6 +144,7 @@ const BLOCK = new Set([
   "fieldset", "legend", "option", "html",
 ]);
 const HEADINGS = new Set(["h1", "h2", "h3"]);
+const RUBY = new Set(["ruby", "rb", "rt", "rtc", "rp"]);
 const SKIP = new Set(["script", "style", "noscript", "template", "rt", "rp", "svg", "math", "object", "iframe", "select", "button"]);
 
 export interface HtmlParseOptions {
@@ -181,6 +185,11 @@ export function parseHtml(src: string, opts: HtmlParseOptions = {}): HtmlParseRe
   };
 
   for (const t of tokens) {
+    // </rt> and </rp> are optional: another ruby tag, a heading or a block (not <br>) ends the annotation too.
+    if (skipDepth > 0 && (skipName === "rt" || skipName === "rp") && t.type !== "text") {
+      const name = localName(t.name);
+      if (RUBY.has(name) || HEADINGS.has(name) || (BLOCK.has(name) && name !== "br")) skipDepth = 0;
+    }
     if (skipDepth > 0) {
       if (t.type === "open" && !t.selfClosing && localName(t.name) === skipName) skipDepth++;
       else if (t.type === "close" && localName(t.name) === skipName) skipDepth--;

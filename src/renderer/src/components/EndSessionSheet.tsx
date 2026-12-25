@@ -63,7 +63,8 @@ export function EndSessionSheet({ summary, language, messages, model, onCorrecti
   useEffect(() => {
     ref.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      // In a correction's form, Escape only leaves that form.
+      if (e.key === "Escape" && !(e.target as HTMLElement).matches("form input")) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
