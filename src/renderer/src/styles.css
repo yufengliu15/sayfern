@@ -253,6 +253,9 @@ html:lang(vi) { --serif: Georgia, "Times New Roman", serif; --sans: -apple-syste
   padding: 50px 14px 16px; display: flex; flex-direction: column; gap: 20px; position: relative;
 }
 .side-drag { position: absolute; inset: 0 0 auto 0; height: 44px; }
+/* Only the recent list gives way when the window is short; everything else keeps its height. */
+.side > * { flex-shrink: 0; }
+.side > .recent { flex-shrink: 1; }
 /* The logo is the language picker; the home button beside it opens Today. */
 .brand-row { position: relative; display: flex; align-items: center; gap: 6px; }
 .brand-row .ldd { min-width: 0; }
@@ -318,6 +321,16 @@ html:lang(vi) { --serif: Georgia, "Times New Roman", serif; --sans: -apple-syste
 .sect button { border: 0; background: transparent; color: color-mix(in srgb, var(--side-ink) 62%, transparent); width: 26px; height: 26px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; }
 .sect button:hover { background: color-mix(in srgb, var(--side-ink) 8%, transparent); color: var(--side-ink); }
 .recent { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+/* Short windows (the minimum is 640px high): tighter spacing and a one-line update notice, so recent sessions stay visible. */
+@media (max-height: 780px) {
+  .side { gap: 12px; padding-top: 46px; padding-bottom: 10px; }
+  .side > .recent { min-height: 60px; }
+  .upd-go { padding: 7px 0 7px 10px; align-items: center; }
+  .upd-go b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .upd-go small { display: none; }
+  .upd-x { margin: 3px 4px 3px 0; }
+  .foot .status { padding-top: 3px; padding-bottom: 3px; }
+}
 .recent-list { overflow-y: auto; display: flex; flex-direction: column; gap: 1px; scrollbar-width: none; }
 .recent-list button {
   display: flex; align-items: center; gap: 9px; min-height: 32px; padding: 0 10px; border-radius: 8px; color: color-mix(in srgb, var(--side-ink) 82%, transparent);
@@ -542,7 +555,14 @@ button.chip:hover { border-color: var(--line-hover); color: var(--ink); backgrou
 }
 .composer textarea::placeholder { color: var(--placeholder); }
 .composer textarea:disabled { background: transparent; }
-.composer .row { display: flex; align-items: center; gap: 6px; }
+.composer { container-type: inline-size; }
+.composer .row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.composer .row .mp { min-width: 0; }
+.composer .row .mp-btn { max-width: 100%; }
+/* A narrow composer (small window with the inspector open): the key hint goes, so the send button stays inside. */
+@container (max-width: 430px) {
+  .composer .kbd-hint { display: none; }
+}
 .kbd-hint { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-left: 4px; white-space: nowrap; }
 .send { width: 38px; height: 38px; border-radius: 11px; border: 0; background: var(--ink); color: var(--paper); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background 0.12s; }
 .send:hover:not(:disabled) { background: var(--fern); }
@@ -1356,3 +1376,34 @@ mark.pm { color: var(--fern-dark); background: linear-gradient(transparent 60%, 
 .anki-help { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.55; color: var(--ink-2); }
 .anki-help code { font-family: var(--mono); font-size: 12.5px; background: var(--paper-3); border-radius: 5px; padding: 1px 5px; user-select: text; }
 .anki-cmd { margin: 0; width: 100%; font-family: var(--mono); font-size: 12px; line-height: 1.6; background: var(--shadow-ink); color: var(--side-ink); border-radius: 10px; padding: 12px 14px; white-space: pre-wrap; user-select: text; }
+
+/* ---------- The fern: one leaf per pattern on your own (Today, session wrap-up) ---------- */
+.fernp { flex-shrink: 0; overflow: visible; }
+.fernp-stem { fill: none; stroke: var(--fern); stroke-width: 1.6; stroke-linecap: round; }
+.fernp-leaf { fill: var(--fern); }
+.fernp-leaf.fresh { fill: var(--fern-mid); animation: leaf-in 0.5s ease-out both; }
+.fernp-bud { fill: none; stroke: var(--fern-mid); stroke-width: 1.4; }
+.fernp.dark .fernp-stem { stroke: var(--side-accent); }
+.fernp.dark .fernp-leaf { fill: var(--side-accent); }
+.fernp.dark .fernp-leaf.fresh { fill: var(--side-ink); }
+.fernp.dark .fernp-bud { stroke: var(--side-ink); }
+@keyframes leaf-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .fernp-leaf.fresh { animation: none; } }
+
+.fern.card { display: flex; align-items: center; gap: 22px; padding: 16px 22px; margin-top: 16px; animation: fade-up 0.35s ease-out; }
+.fern-t { flex: 1; min-width: 0; }
+.fern-t h2 { font-family: var(--serif); font-weight: 400; font-size: 27px; line-height: 1.1; margin-top: 4px; }
+.fern-t p { font-size: 13.5px; color: var(--ink-3); line-height: 1.5; margin-top: 3px; }
+.fern-next { margin-top: 6px; text-align: left; }
+
+.win { display: flex; align-items: center; gap: 22px; margin: 14px 36px 0; padding: 16px 22px; border-radius: 18px; background: var(--forest); color: var(--side-ink); }
+.win .eyebrow { color: var(--side-accent); }
+.win-t { flex: 1; min-width: 0; }
+.win-t h3 { font-family: var(--serif); font-weight: 400; font-size: 28px; line-height: 1.1; margin-top: 4px; }
+.win-t p { font-size: 13.5px; line-height: 1.5; margin-top: 4px; color: color-mix(in srgb, var(--side-ink) 78%, transparent); }
+.win-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.win-chip { border: 1px solid color-mix(in srgb, var(--side-ink) 28%, transparent); background: color-mix(in srgb, var(--side-ink) 8%, transparent); color: var(--side-ink); border-radius: 999px; padding: 4px 11px; font-size: 14px; }
+.win-chip:hover { border-color: color-mix(in srgb, var(--side-ink) 60%, transparent); }
+.win-a { display: flex; flex-direction: column; align-items: stretch; gap: 8px; flex-shrink: 0; }
+.win-note { font-size: 12px; color: var(--side-accent); text-align: center; max-width: 170px; }
+.win-note.bad { color: var(--seal-on-side); }

@@ -39,7 +39,7 @@ export function UnitStart({ unit, fontClass, busy, onStart, onClose }: UnitStart
           </button>
         </header>
         <p className={cls("cr-ask-pats", fontClass)}>{unit.patterns.join(" · ")}</p>
-        <p className="cr-ask-q">{t("Begin Course?")}</p>
+        <p className="cr-ask-q">{t("Start this unit?")}</p>
         <div className="cr-ask-a">
           <button className="btn btn-p" disabled={busy} onClick={() => onStart(true)}>
             {busy ? t("Starting…") : t("Begin Lesson")}

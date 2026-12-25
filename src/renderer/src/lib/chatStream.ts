@@ -110,9 +110,21 @@ export function startChatStream(): void {
   ensureSubscribed();
 }
 
-export async function sendMessage(sessionId: string, input: SendInput, model: ModelRef): Promise<void> {
+export async function sendMessage(sessionId: string, input: SendInput, model: ModelRef, opts: { retry?: boolean } = {}): Promise<void> {
   ensureSubscribed();
   lastInputs.set(sessionId, { input, model });
+  if (opts.retry) {
+    // The learner message of the failed turn is already saved and shown: the backend reuses it.
+    put(sessionId, { sessionId, saved: true, text: "", tools: [], corrections: [], input, model });
+    try {
+      const { requestId } = await api.send(sessionId, input, model);
+      const cur = streams.get(sessionId);
+      if (cur && !cur.requestId) patch(sessionId, { requestId });
+    } catch (err) {
+      patch(sessionId, { error: errorText(err) });
+    }
+    return;
+  }
   const user: ChatMessage = {
     id: `pending-${Date.now()}`,
     sessionId,
@@ -156,7 +168,7 @@ export function retryLast(sessionId: string, fallback?: { text: string; model?: 
   const input = last?.input ?? (fallback ? { text: fallback.text } : undefined);
   const model = fallback?.model ?? last?.model;
   if (!input || !model) return;
-  void sendMessage(sessionId, input, model);
+  void sendMessage(sessionId, input, model, { retry: true });
 }
 
 export function stopStream(sessionId: string): void {

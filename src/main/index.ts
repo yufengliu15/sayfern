@@ -364,6 +364,16 @@ app.whenReady().then(async () => {
   });
 });
 
+// Practice time is written to the session files at most once a minute: write the rest before quitting.
+let flushed = false;
+app.on("before-quit", (e) => {
+  if (flushed) return;
+  e.preventDefault();
+  flushed = true;
+  const giveUp = new Promise<void>((resolve) => setTimeout(resolve, 3000));
+  void Promise.race([sayfern.flush().catch(() => undefined), giveUp]).finally(() => app.quit());
+});
+
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });

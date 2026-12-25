@@ -109,6 +109,13 @@ export interface RecordsStore {
   getTranscript(sessionId: string): Promise<Message[]>;
   setTranscript(sessionId: string, transcript: Message[]): Promise<void>;
   addUsage(sessionId: string, usage: { input: number; output: number; cost: number }): Promise<void>;
+  /** The end of a tutor turn in one write: the transcript, the tutor message and the usage. */
+  finishTurn(sessionId: string, turn: { transcript: Message[]; message: ChatMessage; usage: { input: number; output: number; cost: number } }): Promise<void>;
+  removeMessage(sessionId: string, messageId: string): Promise<void>;
+  /** Writes practice time still held in memory. Call before quitting. */
+  flush(): Promise<void>;
+  /** Before the data folder is deleted: finish pending writes and start no background write after. */
+  close(): Promise<void>;
   addActiveTime(sessionId: string, ms: number, at?: number): Promise<void>;
   /** S3-04: voice practice time (speaking and listening), kept apart from text practice. */
   addVoiceTime(sessionId: string, ms: number, at?: number): Promise<void>;
@@ -122,6 +129,7 @@ export interface RecordsStore {
 
   // grammar
   upsertGrammarPoint(input: GrammarPointInput): Promise<GrammarPoint>;
+  upsertGrammarPoints(inputs: GrammarPointInput[]): Promise<void>;
   getGrammarPoint(id: string): Promise<GrammarPoint | null>;
   /** Idempotent: observation ids are deterministic (see observationId). Returns only newly stored ones. */
   recordObservations(language: Language, inputs: ObservationInput[]): Promise<GrammarObservation[]>;

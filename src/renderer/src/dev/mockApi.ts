@@ -46,7 +46,7 @@ import { createReviewMock } from "./mockReview";
 import { everyLanguage, type MockSessionRec, type MockWorld } from "./mockWorld";
 import { LANGUAGE_META, languageInfo, levelBand } from "../../../shared/languages";
 import { matchLocale } from "../../../shared/locales";
-import { LANGUAGES } from "../../../shared/records";
+import { fernStats, LANGUAGES } from "../../../shared/records";
 import { buildCourseView, findUnit } from "../../../shared/course";
 import { findScenario } from "../../../shared/scenarios";
 import { t } from "../i18n";
@@ -1022,6 +1022,9 @@ export function createMockApi(): SayfernApi {
     // Stage 2: quiz evidence is counted apart (see summarizeGrammar in core/records/grammar.ts).
     const quiz: GrammarCounts = { correct: 0, incorrect: 0, uncertain: 0, unassessed: 0 };
     let quizAt = 0;
+    let ownUses = 0;
+    let ownAt = 0;
+    const ownSessions = new Set<string>();
     for (const o of observations) {
       if (o.grammarId !== gid) continue;
       if (o.origin === "quiz") {
@@ -1031,6 +1034,11 @@ export function createMockApi(): SayfernApi {
       }
       counts[o.verdict]++;
       lastUsedAt = Math.max(lastUsedAt ?? 0, o.at);
+      if (o.verdict === "correct" && o.assistance === "independent") {
+        ownUses++;
+        ownSessions.add(o.sessionId);
+        ownAt = Math.max(ownAt, o.at);
+      }
     }
     const assessed = counts.correct + counts.incorrect;
     const qa = quiz.correct + quiz.incorrect;
@@ -1040,6 +1048,7 @@ export function createMockApi(): SayfernApi {
       counts,
       rate: assessed ? counts.correct / assessed : null,
       lastUsedAt,
+      own: { uses: ownUses, sessions: ownSessions.size, ...(baseState.get(gid) === "independent" && ownAt ? { reachedAt: ownAt } : {}) },
       ...(quizAt ? { quiz: { counts: quiz, rate: qa ? quiz.correct / qa : null, lastAt: quizAt } } : {}),
     };
   };
@@ -1273,6 +1282,12 @@ export function createMockApi(): SayfernApi {
       return { date: d.toLocaleDateString("en-CA"), activeMs: (lang === "ja" ? Math.round(mins * 0.4) : mins) * MIN };
     });
 
+  /** The demo fern: the mock records hold a handful of patterns, so a learner with history gets a grown plant. */
+  const mockFern = (language: Language) => {
+    const real = fernStats([...grammar.values()].filter((g) => g.language === language).map((g) => summarize(g.id)), Date.now());
+    return fresh ? real : { ...real, own: real.own + (language === "zh" ? 41 : 9), thisWeek: real.thisWeek + (language === "zh" ? 3 : 1) };
+  };
+
   const getHome: SayfernApi["getHome"] = async (language) => {
     await wait(120);
     const list = listFor(language);
@@ -1289,6 +1304,7 @@ export function createMockApi(): SayfernApi {
       followUps: (language === "zh" ? ["zh:chule-hai", "zh:bi-comparison"] : ["ja:te-iru"]).filter((g) => grammar.has(g)).map(summarize),
       reading: doc ? { doc: clone(doc), paragraph: doc.checkpoint!.paragraph, preview: paragraphOf(doc, doc.checkpoint!.paragraph).text } : undefined,
       targets: ankiConfig.enabled ? freshTargets(language) : [],
+      fern: mockFern(language),
       week: {
         activeMs: week.reduce((a, d) => a + d.activeMs, 0),
         wordsWritten: fresh ? 0 : language === "zh" ? 1286 : 342,
@@ -1591,6 +1607,8 @@ export function createMockApi(): SayfernApi {
         grammar: gids.map((g) => ({ summary: summarize(g), observations: obs.filter((o) => o.grammarId === g) })),
         newWords: [...usage.values()].filter((u) => u.firstSessionId === id),
         targets: s.targets,
+        patternsOwn: gids.map(summarize).filter((g) => g.state === "independent").map((g) => g.point),
+        fern: mockFern(s.meta.language),
       });
     },
     trackActivity: async (sessionId, ms) => {

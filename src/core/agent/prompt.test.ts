@@ -311,8 +311,10 @@ test("course block: next unit and its open points in chat; Beta languages say th
   const sid = await h.newSession();
   const p = await buildSystemPrompt(h.deps, (await h.records.getSession(sid))!);
   assert.match(p, /# Course \(HSK 3.0 grammar syllabus: all 573 points/);
-  assert.match(p, /Up next for them: unit zh-hsk30-3-01 "Verbs" \(HSK 3\)/);
-  assert.match(p, /- 敢 \+ V \(dare with 敢, id zh:gan-dare\)/);
+  // The first HSK 3 unit in teaching order (v0.35.0 reordered the units inside each level).
+  const first = courseFor("zh")!.units.find((u) => u.level === "HSK 3")!;
+  assert.ok(p.includes(`Up next for them: unit ${first.id} "${first.title}" (HSK 3)`));
+  assert.ok(p.includes(`- ${first.grammar[0].pattern} (${first.grammar[0].name}, id ${first.grammar[0].id})`));
   assert.match(p, /Write 1 or 2 short Chinese sentences/, "HSK 3 is in the Beginner band");
   const practice = await h.newSession("practice");
   assert.doesNotMatch(await buildSystemPrompt(h.deps, (await h.records.getSession(practice))!), /# Course/);
@@ -418,7 +420,8 @@ function situations(h: Harness) {
 // bare 6535, jaBeginner 6793, placementBeginner 6033 (placement has no dialogue).
 // Course units introduce each point in three steps (introduction, sample dialogue, question) at every level, with
 // the dialogue format in its own block: unitExplain 7320; the beginner sizes moved little (bare 6636, jaBeginner 6894).
-const BUDGET = { bare: 7200, chatFull: 7800, unitExplain: 8050, targeted: 5200, reading: 4250, placementBeginner: 6650, roleplayGerman: 4870, jaBeginner: 7450, tools: 3490 };
+// v0.35.0: the "# Level estimates" rule (levels follow the learner outside placement) and the comprehension-check line added about 500 chars.
+const BUDGET = { bare: 7200, chatFull: 8100, unitExplain: 8050, targeted: 5600, reading: 4700, placementBeginner: 6650, roleplayGerman: 5150, jaBeginner: 7450, tools: 3490 };
 
 test("prompt snapshot: size budget, no rule written twice, every rule group still present", async () => {
   const h = makeHarness();

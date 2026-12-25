@@ -1,6 +1,6 @@
 // The session screen (S1-05..S1-09, S1-24, F-07): conversation, corrections, lookups,
 // translation, model choice, streaming and the inspector.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EndSummary } from "../../../shared/api";
 import type { Correction, Difficulty, Language, SourceRef } from "../../../shared/records";
 import { api, errorText } from "../api";
@@ -31,6 +31,8 @@ export interface SessionScreenProps {
   navigate: Navigate;
 }
 
+
+const NO_TRANSLATION: TranslationState = {};
 
 export function SessionScreen({ id, language: appLanguage, navigate }: SessionScreenProps) {
   const app = useApp();
@@ -107,6 +109,18 @@ export function SessionScreen({ id, language: appLanguage, navigate }: SessionSc
     setSummary((s) => (s ? { ...s, corrections: s.corrections.map((x) => (x.id === c.id ? c : x)) } : s));
   }, [chatCorrectionUpdate]);
 
+  // Stable props for the memoized messages (see MessageList).
+  const toggleTranslation = useCallback((mid: string) => setShown((s) => ({ ...s, [mid]: !(s[mid] ?? autoTranslate) })), [autoTranslate]);
+  const shownTranslations = useMemo(
+    () => Object.fromEntries(messages.filter((m) => shown[m.id] ?? autoTranslate).map((m) => [m.id, translations[m.id] ?? NO_TRANSLATION])),
+    [messages, shown, autoTranslate, translations],
+  );
+  const chatRetry = chat.retry;
+  const retry = useCallback(() => {
+    stick.current = true;
+    chatRetry();
+  }, [chatRetry]);
+
   const openGrammar = useCallback((gid: string) => navigate(grammarRoute(gid)), [navigate]);
   const openSource = useCallback(
     (s: SourceRef) => navigate(s.kind === "library" ? readerRoute(s.docId, s.paragraph) : sessionRoute(s.sessionId)),
@@ -148,11 +162,6 @@ export function SessionScreen({ id, language: appLanguage, navigate }: SessionSc
   const send = (input: { text: string; pastedSpans?: string[]; spoken?: boolean }) => {
     stick.current = true;
     chat.send(input);
-  };
-
-  const retry = () => {
-    stick.current = true;
-    chat.retry();
   };
 
   const setDifficulty = async (difficulty: Difficulty) => {
@@ -282,8 +291,8 @@ export function SessionScreen({ id, language: appLanguage, navigate }: SessionSc
               grammarById={grammarById}
               model={app.model}
               streaming={stream ? { text: stream.text, tools: stream.tools, error: stream.error } : null}
-              translations={Object.fromEntries(messages.filter((m) => shown[m.id] ?? autoTranslate).map((m) => [m.id, translations[m.id] ?? {}]))}
-              onTranslate={(mid) => setShown((s) => ({ ...s, [mid]: !(s[mid] ?? autoTranslate) }))}
+              translations={shownTranslations}
+              onTranslate={toggleTranslation}
               onCorrectionUpdate={onCorrectionUpdate}
               onOpenGrammar={openGrammar}
               onOpenSource={openSource}

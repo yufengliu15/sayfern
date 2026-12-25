@@ -138,6 +138,7 @@ function recordEvidence(deps: TutorDeps, turn: TurnState): TutorTool {
 
       // taught → grammar points (introduced).
       let taughtCount = 0;
+      const taughtPoints: Parameters<typeof records.upsertGrammarPoints>[0] = [];
       for (const item of arr(args.taught).map(obj)) {
         const id = canonicalGrammarId(item.grammar_id, language, item.name);
         if (!id) continue;
@@ -145,7 +146,7 @@ function recordEvidence(deps: TutorDeps, turn: TurnState): TutorTool {
           .map(obj)
           .map((e) => ({ text: str(e.text), translation: str(e.translation) }))
           .filter((e) => e.text);
-        await records.upsertGrammarPoint({
+        taughtPoints.push({
           id,
           language,
           pattern: str(item.pattern),
@@ -158,6 +159,8 @@ function recordEvidence(deps: TutorDeps, turn: TurnState): TutorTool {
         });
         taughtCount++;
       }
+      // One write for every taught point (grammar.json holds the whole catalogue).
+      await records.upsertGrammarPoints(taughtPoints);
       if (taughtCount) logDone(`taught ${plural(taughtCount, "point")}`, tr.tn(taughtCount, "taught {count} point", "taught {count} points"));
 
       // observations → grammar points (if unknown) + observations.
@@ -166,6 +169,7 @@ function recordEvidence(deps: TutorDeps, turn: TurnState): TutorTool {
       if (obsItems.length && !ctx.userMessageId)
         logSkip(`${plural(obsItems.length, "observation")} (no learner message)`, tr.tn(obsItems.length, "{count} observation (no learner message)", "{count} observations (no learner message)"));
       else {
+        const named: Parameters<typeof records.upsertGrammarPoints>[0] = [];
         for (const item of obsItems) {
           const id = canonicalGrammarId(item.grammar_id, language, item.name);
           const span = str(item.span);
@@ -173,9 +177,7 @@ function recordEvidence(deps: TutorDeps, turn: TurnState): TutorTool {
           const pattern = str(item.pattern);
           const name = str(item.name);
           const existing = await records.getGrammarPoint(id);
-          if (!existing || (!existing.name && name)) {
-            await records.upsertGrammarPoint({ id, language, pattern, name });
-          }
+          if (!existing || (!existing.name && name)) named.push({ id, language, pattern, name });
           const input: ObservationInput = {
             grammarId: id,
             sessionId: ctx.sessionId,
@@ -188,6 +190,7 @@ function recordEvidence(deps: TutorDeps, turn: TurnState): TutorTool {
           if (note) input.note = note;
           obsInputs.push(input);
         }
+        await records.upsertGrammarPoints(named);
       }
       if (obsInputs.length) {
         const added = await records.recordObservations(language, obsInputs);
@@ -244,13 +247,29 @@ function recordEvidence(deps: TutorDeps, turn: TurnState): TutorTool {
       let levelCount = 0;
       let badLevels = 0;
       const scale = pack.info.levels;
-      for (const item of arr(args.level).map(obj)) {
+      const placement = turn.session.kind === "placement";
+      const levelItems = arr(args.level).map(obj);
+      // Outside placement: one observed estimate per skill and session, so the level (and the persona that
+      // follows it) cannot swing back and forth inside one conversation.
+      const observedHere = new Set<Skill>();
+      if (levelItems.length && !placement) {
+        for (const e of (await records.getLevels(language)).history) {
+          if (e.by === "observed" && e.examples.some((x) => x.kind === "session" && x.sessionId === ctx.sessionId)) observedHere.add(e.skill);
+        }
+      }
+      let repeatLevels = 0;
+      for (const item of levelItems) {
         const skill = oneOf(item.skill, SKILL_LIST, "" as Skill);
         const level = matchLevel(str(item.level), scale);
         if (!skill || !level) {
           badLevels++;
           continue;
         }
+        if (!placement && (observedHere.has(skill) || !ctx.userMessageId)) {
+          repeatLevels++;
+          continue;
+        }
+        observedHere.add(skill);
         await records.recordLevel({
           language,
           skill,
@@ -259,11 +278,12 @@ function recordEvidence(deps: TutorDeps, turn: TurnState): TutorTool {
           evidence: str(item.evidence),
           examples: ctx.userMessageId ? [{ kind: "session", sessionId: ctx.sessionId, messageId: ctx.userMessageId }] : [],
           at: deps.now(),
-          by: turn.session.kind === "placement" ? "placement" : "observed",
+          by: placement ? "placement" : "observed",
         });
         levelCount++;
       }
       if (levelCount) logDone(plural(levelCount, "level estimate"), tr.tn(levelCount, "{count} level estimate", "{count} level estimates"));
+      if (repeatLevels) logSkip(`${plural(repeatLevels, "level estimate")} (one per skill and conversation)`, tr.tn(repeatLevels, "{count} level estimate (one per skill and conversation)", "{count} level estimates (one per skill and conversation)"));
       if (badLevels) {
         const range = `${scale[0]}…${scale[scale.length - 1]}`;
         logSkip(`${plural(badLevels, "level estimate")} (not on the ${range} scale)`, tr.tn(badLevels, "{count} level estimate (not on the {range} scale)", "{count} level estimates (not on the {range} scale)", { range }));

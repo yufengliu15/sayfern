@@ -7,14 +7,18 @@ import type { UsageLog } from "./log";
  * chat, quizzes, decks and card drafts all call streamSimple or completeSimple.
  * Subscription sign-ins are skipped (the provider reports their limits) and so are local servers.
  */
-export function meterModels(models: MutableModels, log: UsageLog): MutableModels {
+/** `track` receives each background log write, so the owner can wait for them (shutdown, erase). */
+export function meterModels(models: MutableModels, log: UsageLog, track?: (write: Promise<void>) => void): MutableModels {
   const record = async (m: AssistantMessage) => {
     if (m.provider in LOCAL_ENGINES) return;
     if ((await models.checkAuth(m.provider))?.type !== "api_key") return;
     const u = m.usage;
     await log.add(m.provider, { input: u.input + u.cacheRead + u.cacheWrite, output: u.output, cost: u.cost.total });
   };
-  const settle = (reply: Promise<AssistantMessage>) => void reply.then(record).catch((err) => console.error("Usage log failed:", err));
+  const settle = (reply: Promise<AssistantMessage>) => {
+    const write = reply.then(record).catch((err) => console.error("Usage log failed:", err));
+    track?.(write);
+  };
 
   const streamSimple: MutableModels["streamSimple"] = (...args) => {
     const stream = models.streamSimple(...args);

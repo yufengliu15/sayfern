@@ -52,6 +52,13 @@ How they were built: a script cut each level into units from the source groups (
 
 Source quirks kept as they are: the EGP lists some points twice (`could` for ability, EGP 1218 / 1219); HSK 3.0 lists 了, 着 and 过 both as particles and as aspect. Each copy is its own point, so the course stays one-to-one with the source.
 
+### Order, titles and twins (v0.35.0)
+
+- **Order.** Inside a level, units are in a teaching order: the sentences a learner needs first (be / 是, have / 有, word order, questions), then the common function words, then the finer points and the mixed units. Only the order in the file changed: unit ids keep their old numbers (`zh-hsk30-1-08` is now the second HSK 1 unit), because sessions store them.
+- **Titles.** Every unit title is unique in its course and has the form `Label: examples` ("Build sentences: 是, 有, 比", "Talk about the past: went, didn't, did you?"). There are 36 labels; the examples are in the language being learned and are not translated. A catalog entry is the translated label plus the same examples.
+- **Twins.** A point the source lists twice under two ids shares one state (`twinsOf`, `grammarStates` in `src/shared/course/index.ts`): the same pattern text at the same level is linked automatically, and `sameAs` links the rest (了, 着, 过, 得, 比, and HSK 3.0 #123, which is a cross-reference to 是…的). The course stays one-to-one with the source, and the learner proves a pattern once. The unit text tells the tutor to teach a twin once.
+- **Mastery.** A point is "on your own" after 3 correct uses without help in 2 different sessions (`MASTERY`, `src/shared/records.ts`), so a point that lists several words (非常、很、太、真、最) is not done after one of them.
+
 ## Step 2. Cut the levels into units (core-path courses)
 
 - Each level on the language's scale (`LANGUAGE_META[lang].levels`) must have at least one unit. The test checks this.

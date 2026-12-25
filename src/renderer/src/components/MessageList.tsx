@@ -1,6 +1,6 @@
 // The conversation column: tutor messages (annotated), learner bubbles, correction cards,
 // the streaming reply and inline errors.
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ChatMessage, Correction, GrammarSummary, Language, SourceRef, ToolActivity } from "../../../shared/records";
 import type { ModelRef } from "../../../shared/types";
 import { activityText, cls, fmtDay, fontOf } from "../lib/format";
@@ -40,9 +40,15 @@ export interface MessageListProps {
   empty?: ReactNode;
 }
 
+const NO_CORRECTIONS: Correction[] = [];
+
 export function MessageList(p: MessageListProps) {
-  const byMessage = new Map<string, Correction[]>();
-  for (const c of p.corrections) byMessage.set(c.messageId, [...(byMessage.get(c.messageId) ?? []), c]);
+  // Stable arrays per message, so the memoized learner bubbles skip re-rendering while a reply streams.
+  const byMessage = useMemo(() => {
+    const map = new Map<string, Correction[]>();
+    for (const c of p.corrections) map.set(c.messageId, [...(map.get(c.messageId) ?? []), c]);
+    return map;
+  }, [p.corrections]);
   const lastIdx = p.messages.length - 1;
 
   if (p.messages.length === 0 && !p.streaming) return <>{p.empty}</>;
@@ -52,7 +58,7 @@ export function MessageList(p: MessageListProps) {
       {p.messages.map((m, i) => {
         const prev = p.messages[i - 1];
         const newDay = !prev || fmtDay(prev.at) !== fmtDay(m.at);
-        const corr = byMessage.get(m.id) ?? [];
+        const corr = byMessage.get(m.id) ?? NO_CORRECTIONS;
         return (
           <Fragment key={m.id}>
             {newDay && i > 0 && <div className="day">{fmtDay(m.at)}</div>}
@@ -147,7 +153,8 @@ function ErrorLine({ text, onRetry, quiet }: { text: string; onRetry?: () => voi
   );
 }
 
-function TutorMessage({
+// Memoized: while a reply streams, the list re-renders on every token, and earlier messages have not changed.
+const TutorMessage = memo(function TutorMessage({
   m,
   language,
   ruby,
@@ -167,6 +174,8 @@ function TutorMessage({
   onRetry?: () => void;
 }) {
   const library = (m.sources ?? []).filter((s): s is Extract<SourceRef, { kind: "library" }> => s.kind === "library");
+  // A stable object: AnnotatedText is memoized on its props, and a new `source` each render re-rendered every word.
+  const source = useMemo<SourceRef>(() => ({ kind: "session", sessionId: m.sessionId, messageId: m.id }), [m.sessionId, m.id]);
   return (
     <div className="tmsg">
       <Who model={m.model} />
@@ -177,7 +186,7 @@ function TutorMessage({
           targets={targets}
           ruby={ruby}
           className="msg-text"
-          source={{ kind: "session", sessionId: m.sessionId, messageId: m.id }}
+          source={source}
         />
       )}
       {m.text && (
@@ -215,9 +224,9 @@ function TutorMessage({
       {m.error && (m.error === "Stopped" ? <ErrorLine text={t("You stopped this reply.")} quiet /> : <ErrorLine text={m.error} onRetry={onRetry} />)}
     </div>
   );
-}
+});
 
-function LearnerMessage({ m, language, corrections }: { m: ChatMessage; language: Language; corrections: Correction[] }) {
+const LearnerMessage = memo(function LearnerMessage({ m, language, corrections }: { m: ChatMessage; language: Language; corrections: Correction[] }) {
   // Highlight each open correction's span; fixed ones get a quieter mark.
   type Seg = { text: string; c?: Correction };
   const marks = corrections
@@ -267,7 +276,7 @@ function LearnerMessage({ m, language, corrections }: { m: ChatMessage; language
       </div>
     </div>
   );
-}
+});
 
 /** Copies a whole message; shows a check for a moment after. */
 function CopyButton({ text }: { text: string }) {

@@ -162,7 +162,8 @@ describe("progress", () => {
     );
     assert.equal(p.corrections.total, 2);
     assert.deepEqual(p.corrections.byKind, { grammar: 2, typo: 0, speaking: 0 });
-    assert.deepEqual(p.grammar, { introduced: 1, with_help: 1, independent: 1 });
+    // zh:ba has one correct use without help: not yet on its own (3 uses in 2 sessions).
+    assert.deepEqual(p.grammar, { introduced: 1, with_help: 2, independent: 0 });
     assert.equal(p.anki, undefined);
   });
 

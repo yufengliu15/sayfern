@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
-import { buildCourseView, COURSES, courseFor, findUnit, isBeta } from "../../shared/course";
+import { buildCourseView, COURSES, courseFor, findUnit, grammarStates, isBeta, twinsOf } from "../../shared/course";
 import { LANGUAGE_META } from "../../shared/languages";
 import type { GrammarSummary, Language, LevelEstimate } from "../../shared/records";
-import { LANGUAGES } from "../../shared/records";
+import { fernStats, LANGUAGES } from "../../shared/records";
 import { buildSystemPrompt } from "../agent/prompt";
 import { makeHarness, userBlocks } from "../agent/testkit";
 import { canonicalGrammarId } from "../agent/text";
 import { turnTools } from "../agent/tools";
-import { overviewText, unitText } from "./index";
+import { overviewText, unitPlan, unitText } from "./index";
 
 const zh = courseFor("zh")!;
 const scale = LANGUAGE_META.zh.levels;
@@ -70,7 +70,8 @@ test("course overview: capped, the learner's level first", () => {
   const text = overviewText(en, buildCourseView("en", levels, [], level("B1")), levels);
   const rows = text.split("\n").filter((l) => l.startsWith("en-egp-"));
   assert.equal(rows.length, 40);
-  assert.match(rows[0], /^en-egp-b1-01 \| B1 \|/);
+  const firstB1 = en.units.find((u) => u.level === "B1")!;
+  assert.ok(rows[0].startsWith(`${firstB1.id} | B1 |`), "the first B1 unit in teaching order");
   assert.match(text, /more units at these levels/);
 });
 
@@ -160,7 +161,7 @@ test("unit session (More practice): the tutor opens it and the prompt carries th
   const transcript = await h.records.getTranscript(s.id);
   assert.match(userBlocks(transcript[0])[0], /started a course unit for more practice/);
   const prompt = await buildSystemPrompt(h.deps, s);
-  assert.match(prompt, /# Session: course unit \(more practice\)\nUnit zh-hsk30-1-08 \(HSK 1\): Special sentence patterns/);
+  assert.match(prompt, /# Session: course unit \(more practice\)\nUnit zh-hsk30-1-08 \(HSK 1\): Build sentences: 是, 有, 比/);
   assert.doesNotMatch(prompt, /# Sample dialogue/, "no sample dialogue, even for a beginner");
   assert.match(prompt, /treat its grammar as known/);
   assert.doesNotMatch(prompt, /explain it first/, "a beginner is not told to explain each point first");
@@ -180,4 +181,38 @@ test("unit session with a grammar overview: the opening gives a short summary fi
   assert.match(prompt, /# Session: course unit\nUnit ja-n5-04 \(N5\)/);
   assert.match(prompt, /quick overview of this unit's grammar/);
   assert.match(prompt, /does not replace their textbook/);
+});
+
+test("twins share one state; full-syllabus unit titles are unique (v0.35.0)", () => {
+  // 了 is in the HSK list as a particle and as aspect: evidence for one id counts for both.
+  assert.deepEqual([...twinsOf("zh:le-aspect-particle")].sort(), ["zh:le-aspect-particle", "zh:le-completion"]);
+  const states = grammarStates([{ point: { id: "zh:le-completion" }, state: "independent" } as GrammarSummary, { point: { id: "zh:le-aspect-particle" }, state: "introduced" } as GrammarSummary]);
+  assert.equal(states.get("zh:le-aspect-particle"), "independent");
+  assert.equal(states.get("zh:le-completion"), "independent");
+  // The cross-reference row HSK 3.0 #123 is a twin of 是…的.
+  assert.ok(twinsOf("zh:shi-de-emphasis-ref").includes("zh:shi-de"));
+  assert.deepEqual(twinsOf("zh:chule-hai"), ["zh:chule-hai"]);
+  assert.match(unitPlan(findUnit("zh-hsk30-1-04")!.unit), /zh:le-aspect-particle .*The same pattern as zh:le-completion: teach it once/);
+  for (const lang of ["zh", "en"] as const) {
+    const titles = courseFor(lang)!.units.map((u) => u.title);
+    assert.equal(new Set(titles).size, titles.length, `${lang}: two units share a title`);
+  }
+});
+
+test("fern: leaves, buds, this week's leaves and the closest bud", () => {
+  const now = 100 * 86_400_000;
+  const g = (id: string, state: GrammarSummary["state"], own: GrammarSummary["own"], lastUsedAt = 0) => ({ point: { id, pattern: id, name: "" }, state, own, lastUsedAt }) as GrammarSummary;
+  const stats = fernStats(
+    [
+      g("zh:a", "independent", { uses: 3, sessions: 2, reachedAt: now - 86_400_000 }),
+      g("zh:b", "independent", { uses: 5, sessions: 3, reachedAt: now - 30 * 86_400_000 }),
+      g("zh:c", "with_help", { uses: 2, sessions: 1 }, 5),
+      g("zh:d", "with_help", { uses: 1, sessions: 1 }, 9),
+      g("zh:e", "with_help", { uses: 0, sessions: 0 }),
+      g("zh:f", "introduced", { uses: 0, sessions: 0 }),
+    ],
+    now,
+  );
+  assert.deepEqual(stats, { own: 2, growing: 2, thisWeek: 1, next: { id: "zh:c", pattern: "zh:c", uses: 2, sessions: 1 } });
+  assert.deepEqual(fernStats([], now), { own: 0, growing: 0, thisWeek: 0 });
 });

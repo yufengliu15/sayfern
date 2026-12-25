@@ -27,6 +27,11 @@ export interface CourseGrammar {
   note: string;
   /** The point in the source syllabus, for courses that follow one in full: "HSK 3.0 #57", "EGP 412". */
   ref?: string;
+  /**
+   * Another point of the same course that teaches the same thing (a source list that names one pattern
+   * twice: 了 as particle and as aspect). The two share one state: evidence for either counts for both.
+   */
+  sameAs?: string;
 }
 
 export interface CourseUnit {
@@ -123,8 +128,52 @@ export interface CourseView {
 
 export type GrammarStates = ReadonlyMap<string, GrammarState>;
 
+const STATE_RANK: Record<GrammarState, number> = { introduced: 1, with_help: 2, independent: 3 };
+
+/**
+ * Points that are one pattern under two ids ("twins"): marked with `sameAs`, or written with the same
+ * pattern at the same level (the full-syllabus sources list some patterns twice). A learner should not
+ * have to prove the same sentence twice, so twins share the best state any of them has.
+ */
+function buildTwins(): Map<string, string[]> {
+  const groups = new Map<string, string[]>();
+  const link = (a: string, b: string) => {
+    const group = [...new Set([...(groups.get(a) ?? [a]), ...(groups.get(b) ?? [b])])];
+    for (const id of group) groups.set(id, group);
+  };
+  for (const course of Object.values(COURSES)) {
+    if (!course) continue;
+    const byPattern = new Map<string, string>();
+    for (const u of course.units) {
+      for (const g of u.grammar) {
+        if (g.sameAs) link(g.id, g.sameAs);
+        const key = `${u.level}\u0000${g.pattern}`;
+        const first = byPattern.get(key);
+        if (first) link(first, g.id);
+        else byPattern.set(key, g.id);
+      }
+    }
+  }
+  return groups;
+}
+let twins: Map<string, string[]> | undefined;
+
+/** Ids that share a state with `id` (itself included). */
+export function twinsOf(id: string): readonly string[] {
+  twins ??= buildTwins();
+  return twins.get(id) ?? [id];
+}
+
+/** The learner's state per grammar id. Twins (twinsOf) share the best state of the group. */
 export function grammarStates(grammar: readonly GrammarSummary[]): Map<string, GrammarState> {
-  return new Map(grammar.map((g) => [g.point.id, g.state]));
+  const states = new Map(grammar.map((g) => [g.point.id, g.state]));
+  for (const [id, state] of [...states]) {
+    for (const twin of twinsOf(id)) {
+      const cur = states.get(twin);
+      if (!cur || STATE_RANK[cur] < STATE_RANK[state]) states.set(twin, state);
+    }
+  }
+  return states;
 }
 
 /** The level the course plans from: the writing estimate first (it is what the learner produces). */

@@ -33,6 +33,9 @@ export class JsonFile<T> {
   private loading: Promise<T> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private removed = false;
+  /** A touch() changed the cached value and the file does not hold it yet. */
+  private dirty = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     readonly path: string,
@@ -58,12 +61,20 @@ export class JsonFile<T> {
     return this.loading;
   }
 
+  /** The cached value when the file is loaded, without loading it. Callers must not mutate it. */
+  peek(): T | undefined {
+    return this.data;
+  }
+
   /** Serialized mutation. `fn` mutates the cached value in place; the file is rewritten after. */
   update<R>(fn: (data: T) => R): Promise<R> {
     const run = async (): Promise<R> => {
       if (this.removed) throw new Error(`File was removed: ${this.path}`);
       const data = await this.get();
       const result = fn(data);
+      this.dirty = false;
+      clearTimeout(this.timer);
+      this.timer = undefined;
       await writeJsonAtomic(this.path, this.codec ? this.codec.encode(data) : data);
       return result;
     };
@@ -72,10 +83,41 @@ export class JsonFile<T> {
     return p;
   }
 
+  /**
+   * Serialized mutation for small, frequent changes (practice time): the cached value changes now,
+   * the file is rewritten with the next update(), or after `delayMs` at the latest, or by flush().
+   */
+  touch<R>(fn: (data: T) => R, delayMs = 60_000): Promise<R> {
+    const run = async (): Promise<R> => {
+      if (this.removed) throw new Error(`File was removed: ${this.path}`);
+      const result = fn(await this.get());
+      this.dirty = true;
+      if (!this.timer) {
+        this.timer = setTimeout(() => {
+          this.timer = undefined;
+          void this.flush().catch(() => undefined);
+        }, delayMs);
+        (this.timer as { unref?: () => void }).unref?.();
+      }
+      return result;
+    };
+    const p = this.queue.then(run, run);
+    this.queue = p.catch(() => undefined);
+    return p;
+  }
+
+  /** Writes a pending touch() now. Resolves when every queued write is on disk. */
+  async flush(): Promise<void> {
+    if (this.dirty && !this.removed) await this.update(() => undefined);
+    else await this.queue;
+  }
+
   /** Deletes the file after pending writes finish; later updates fail. */
   remove(): Promise<void> {
     const run = async (): Promise<void> => {
       this.removed = true;
+      this.dirty = false;
+      clearTimeout(this.timer);
       await rm(this.path, { force: true });
     };
     const p = this.queue.then(run, run);

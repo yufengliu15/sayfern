@@ -405,10 +405,10 @@ export const KO_COURSE: Course = {
       id: "ko-topik5-04",
       level: "TOPIK 5",
       title: msg("Proverbs and idioms"),
-      goal: "Use common proverbs and idioms where they fit.",
+      goal: "Use common proverbs and idioms where they fit, with the endings that state a general truth or sum things up.",
       grammar: [
-        { id: "ko:proverbs", pattern: "속담 (가는 말이 고와야 오는 말이 곱다 …)", name: "proverbs", note: "Know the meaning and when it fits; do not stack them." },
-        { id: "ko:idioms", pattern: "관용어 (발이 넓다, 눈이 높다 …)", name: "idioms with body parts", note: "Fixed meanings: 발이 넓다 = knows many people." },
+        { id: "ko:neun-beobida", pattern: "V-는 법이다 / A-(으)ㄴ 법이다", name: "it is natural that with 법이다", note: "States a general truth, the way proverbs do: 노력하면 성공하는 법이다; not for one-off events." },
+        { id: "ko:neun-semida", pattern: "V-는 셈이다 / V-(으)ㄴ 셈이다", name: "it amounts to with 셈이다", note: "Sums up what something comes to: 거의 다 한 셈이에요; often after an idiom or a count." },
         { id: "ko:dasipi", pattern: "V-다시피", name: "as you know with 다시피", note: "보시다시피, 아시다시피." },
       ],
       topics: ["a proverb from your country", "someone with high standards", "a lesson learned"],

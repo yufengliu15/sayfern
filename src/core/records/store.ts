@@ -1,6 +1,6 @@
 // JSON-file RecordsStore (docs/stage1.md: records/).
 import { randomUUID } from "node:crypto";
-import { readdir } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Message } from "@earendil-works/pi-ai";
 import type {
@@ -43,7 +43,7 @@ import {
 } from "./files";
 import { compareSummaries, mergeGrammarPoint, newGrammarPoint, stubGrammarPoint, summarizeGrammar } from "./grammar";
 import { correctionId, observationId } from "./ids";
-import { JsonFile } from "./io";
+import { JsonFile, writeJsonAtomic } from "./io";
 import { legacyToSessionFile, readLegacySessions } from "./legacy";
 import { computeProgress } from "./stats";
 
@@ -56,6 +56,21 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const TARGET_RANK: Record<TargetStatus, number> = { pending: 0, asked: 1, used: 2 };
 
 const clone = <T>(v: T): T => structuredClone(v);
+
+/** What listings and statistics need from a session, without its messages and transcript. */
+interface SessionStub {
+  meta: SessionMeta;
+  /** Number of stored messages. */
+  count: number;
+  /** Timestamps of the learner's messages. */
+  userAt: number[];
+}
+
+const stubOf = (s: SessionFile): SessionStub => ({
+  meta: s.meta,
+  count: s.messages.length,
+  userAt: s.messages.filter((m) => m.role === "user").map((m) => m.at),
+});
 
 function missingSession(id: string): never {
   throw new Error(`Session not found: ${id}`);
@@ -78,6 +93,13 @@ export class JsonRecordsStore implements RecordsStore {
   private readonly wordFilterFile: JsonFile<Partial<Record<Language, string>>>;
 
   private sessionIndex: Promise<Map<string, JsonFile<SessionFile>>> | null = null;
+  /**
+   * sessions-index.json: a stub per session file with the file's mtime, so listing sessions does not
+   * parse every conversation. A stub is trusted only while the file's mtime matches; loaded files win.
+   */
+  private stubCache: Promise<Map<string, { mtimeMs: number; stub: SessionStub }>> | null = null;
+  private indexWrite: Promise<void> = Promise.resolve();
+  private closed = false;
 
   constructor(opts: JsonRecordsStoreOptions) {
     this.dataDir = opts.dataDir;
@@ -167,13 +189,96 @@ export class JsonRecordsStore implements RecordsStore {
     return file.update(fn);
   }
 
+  /** A session file that is not loaded, read without keeping it in memory. Null when unreadable. */
+  private async readCold(id: string): Promise<SessionFile | null> {
+    try {
+      const raw = JSON.parse(await readFile(this.sessionPath(id), "utf8")) as SessionFile;
+      return raw && raw.meta && Array.isArray(raw.messages) ? raw : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Every session in full (export, recount, lookups). Files not in use are read without being cached. */
   private async allSessions(): Promise<SessionFile[]> {
     const out: SessionFile[] = [];
-    for (const id of (await this.sessions()).keys()) {
-      const s = await this.readSession(id);
+    for (const [id, file] of await this.sessions()) {
+      const s = file.peek() ?? (await this.readCold(id)) ?? (await this.readSession(id));
       if (s) out.push(s);
     }
     return out;
+  }
+
+  private get stubIndexPath(): string {
+    return join(this.dataDir, "sessions-index.json");
+  }
+
+  private stubs(): Promise<Map<string, { mtimeMs: number; stub: SessionStub }>> {
+    this.stubCache ??= (async () => {
+      const map = new Map<string, { mtimeMs: number; stub: SessionStub }>();
+      try {
+        const raw = JSON.parse(await readFile(this.stubIndexPath, "utf8")) as Record<string, { mtimeMs: number; stub: SessionStub }>;
+        for (const [id, e] of Object.entries(raw)) {
+          if (e && typeof e.mtimeMs === "number" && e.stub?.meta?.id === id && Array.isArray(e.stub.userAt)) map.set(id, e);
+        }
+      } catch {
+        // No index yet, or unreadable: it is rebuilt from the session files.
+      }
+      return map;
+    })();
+    return this.stubCache;
+  }
+
+  /** Meta, message count and learner message times of every session, from the index where it is current. */
+  private async sessionStubs(): Promise<SessionStub[]> {
+    const index = await this.sessions();
+    const cache = await this.stubs();
+    const out: SessionStub[] = [];
+    let changed = false;
+    for (const [id, file] of index) {
+      const live = file.peek();
+      if (live) {
+        out.push(stubOf(live));
+        continue;
+      }
+      const st = await stat(this.sessionPath(id)).catch(() => null);
+      if (!st) continue;
+      const hit = cache.get(id);
+      if (hit && hit.mtimeMs === st.mtimeMs) {
+        out.push(hit.stub);
+        continue;
+      }
+      const s = await this.readCold(id);
+      if (!s) continue;
+      const stub = clone(stubOf(s));
+      cache.set(id, { mtimeMs: st.mtimeMs, stub });
+      out.push(stub);
+      changed = true;
+    }
+    for (const id of [...cache.keys()]) {
+      if (!index.has(id)) {
+        cache.delete(id);
+        changed = true;
+      }
+    }
+    if (changed && !this.closed) {
+      this.indexWrite = writeJsonAtomic(this.stubIndexPath, Object.fromEntries(cache)).catch(() => undefined);
+      await this.indexWrite;
+    }
+    return out;
+  }
+
+  /** Writes practice time that is still only in memory (addActiveTime, addVoiceTime). Call before quitting. */
+  async flush(): Promise<void> {
+    const files = this.sessionIndex ? [...(await this.sessionIndex).values()] : [];
+    await Promise.all(files.map((f) => f.flush().catch(() => undefined)));
+    await this.indexWrite;
+  }
+
+  /** Before the data folder is deleted: finish pending writes and start no background write after. */
+  async close(): Promise<void> {
+    this.closed = true;
+    await this.flush();
   }
 
   /** Register a new session file and write it (queued before any later update). */
@@ -216,8 +321,8 @@ export class JsonRecordsStore implements RecordsStore {
 
   async listSessions(language: Language): Promise<SessionMeta[]> {
     const cutoff = this.now() - DAY_MS;
-    return (await this.allSessions())
-      .filter((s) => s.meta.language === language && (s.messages.length > 0 || s.meta.createdAt >= cutoff))
+    return (await this.sessionStubs())
+      .filter((s) => s.meta.language === language && (s.count > 0 || s.meta.createdAt >= cutoff))
       .map((s) => clone(s.meta))
       .sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt);
   }
@@ -292,6 +397,26 @@ export class JsonRecordsStore implements RecordsStore {
     });
   }
 
+  /** The end of a tutor turn in one write: the transcript, the tutor message and the usage. */
+  async finishTurn(sessionId: string, turn: { transcript: Message[]; message: ChatMessage; usage: { input: number; output: number; cost: number } }): Promise<void> {
+    const t = clone(turn);
+    const now = this.now();
+    await this.updateSessionFile(sessionId, (s) => {
+      s.transcript = t.transcript;
+      const existing = s.messages.findIndex((m) => m.id === t.message.id);
+      if (existing >= 0) s.messages[existing] = t.message;
+      else s.messages.push(t.message);
+      s.meta.updatedAt = now;
+      s.meta.usage.input += t.usage.input || 0;
+      s.meta.usage.output += t.usage.output || 0;
+      s.meta.usage.cost += t.usage.cost || 0;
+    });
+  }
+
+  async removeMessage(sessionId: string, messageId: string): Promise<void> {
+    await this.updateSessionFile(sessionId, (s) => removeWhere(s.messages, (m) => m.id === messageId));
+  }
+
   async addUsage(sessionId: string, usage: { input: number; output: number; cost: number }): Promise<void> {
     await this.updateSessionFile(sessionId, (s) => {
       s.meta.usage.input += usage.input || 0;
@@ -304,7 +429,8 @@ export class JsonRecordsStore implements RecordsStore {
     if (!Number.isFinite(ms) || ms <= 0) return;
     const file = await this.sessionFile(sessionId);
     if (!file) return; // Late activity ping for a deleted session: nothing to record.
-    const language = await file.update((s) => {
+    // Reported every few seconds: the session file (with its whole conversation) is not rewritten each time.
+    const language = await file.touch((s) => {
       s.meta.activeMs += ms;
       return s.meta.language;
     });
@@ -320,7 +446,7 @@ export class JsonRecordsStore implements RecordsStore {
     if (!Number.isFinite(ms) || ms <= 0) return;
     const file = await this.sessionFile(sessionId);
     if (!file) return;
-    const language = await file.update((s) => {
+    const language = await file.touch((s) => {
       s.meta.voiceMs = (s.meta.voiceMs ?? 0) + ms;
       return s.meta.language;
     });
@@ -401,6 +527,19 @@ export class JsonRecordsStore implements RecordsStore {
       const p = newGrammarPoint(input, now);
       list.push(p);
       return clone(p);
+    });
+  }
+
+  /** Several upserts in one write. */
+  async upsertGrammarPoints(inputs: GrammarPointInput[]): Promise<void> {
+    if (inputs.length === 0) return;
+    const now = this.now();
+    await this.grammarFile.update((list) => {
+      for (const input of inputs) {
+        const existing = list.find((p) => p.id === input.id);
+        if (existing) mergeGrammarPoint(existing, input, now);
+        else list.push(newGrammarPoint(input, now));
+      }
     });
   }
 
@@ -709,9 +848,9 @@ export class JsonRecordsStore implements RecordsStore {
 
   async getProgress(language: Language, range: ProgressRange, anki?: AnkiSnapshot | null): Promise<ProgressStats> {
     const learnerMessages: { sessionId: string; at: number }[] = [];
-    for (const s of await this.allSessions()) {
+    for (const s of await this.sessionStubs()) {
       if (s.meta.language !== language) continue;
-      for (const m of s.messages) if (m.role === "user") learnerMessages.push({ sessionId: s.meta.id, at: m.at });
+      for (const at of s.userAt) learnerMessages.push({ sessionId: s.meta.id, at });
     }
     return clone(
       computeProgress({

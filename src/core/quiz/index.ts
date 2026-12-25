@@ -500,7 +500,7 @@ export class QuizService implements QuizApi {
           model = null;
         }
         const explain = await explanationFor(this.deps);
-        const graded = await gradeOpen({ models: this.deps.models, model, languageName: pack.info.name, explain, item, response: text, now: this.deps.now() });
+        const graded = await gradeOpen({ models: this.deps.models, model, languageName: pack.info.name, level: q.alignment, explain, item, response: text, now: this.deps.now() });
         answer = { ...base, ...graded };
       }
       if (item.accepted.length) answer.accepted = [...item.accepted];

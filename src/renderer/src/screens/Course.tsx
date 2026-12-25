@@ -203,7 +203,7 @@ function SyllabusMap({ course, total, picked, nextId, onPick }: { course: Course
           return (
             <button key={lv.level} className={cls("cr-tile", lv.level === picked && "on")} aria-pressed={lv.level === picked} onClick={() => onPick(lv.level)}>
               <span className="cr-tile-h">
-                <b>{lv.level}</b>
+                <b>{levelLabel(lv.level)}</b>
                 <span>
                   {own}/{points.length}
                 </span>
@@ -270,7 +270,7 @@ function NextCard({ unit, fontClass, disabled, onOpen }: { unit: UnitView; fontC
       </span>
       <div className="cr-next-t">
         <div className="eyebrow">
-          <span className="cr-pulse" aria-hidden="true" /> {t("Up next")} · {unit.level}
+          <span className="cr-pulse" aria-hidden="true" /> {t("Up next")} · {levelLabel(unit.level)}
         </div>
         <h2>{t(unit.title)}</h2>
         <Chips points={unit.points} fontClass={fontClass} />
@@ -327,7 +327,7 @@ function UnitDrawer({ unit, fontClass, busy, onStart, onClose }: { unit: UnitVie
         <header className="cr-dr-h">
           <div>
             <div className="eyebrow">
-              {unit.level} · {STATUS_LABEL[unit.status]()}
+              {levelLabel(unit.level)} · {STATUS_LABEL[unit.status]()}
             </div>
             <h2 id="cr-drawer-title">{t(unit.title)}</h2>
           </div>
@@ -356,7 +356,7 @@ function UnitDrawer({ unit, fontClass, busy, onStart, onClose }: { unit: UnitVie
           ))}
         </ol>
         <footer className="cr-dr-f">
-          <p className="cr-ask-q">{t("Begin Course?")}</p>
+          <p className="cr-ask-q">{t("Start this unit?")}</p>
           <div className="cr-ask-a">
             <button className="btn btn-p" disabled={busy} onClick={() => onStart(true)}>
               {busy ? t("Starting…") : t("Begin Lesson")}

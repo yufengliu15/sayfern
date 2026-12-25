@@ -57,6 +57,8 @@ export interface GradeOpenInput {
   models: MutableModels;
   model: Model<Api> | null;
   languageName: string;
+  /** The level the quiz was written for ("HSK 3 (HSK 2.0 levels)"), so "natural for the learner's level" has a level. */
+  level?: string;
   /** Interface language for the feedback ("German"). Default English. */
   explain?: string;
   item: QuizItem;
@@ -91,6 +93,7 @@ export async function gradeOpen(input: GradeOpenInput): Promise<Pick<QuizAnswer,
             role: "user",
             content: [
               `Language: ${input.languageName}`,
+              input.level ? `Learner's level: ${input.level}` : "",
               `Task: ${item.prompt}`,
               item.context ? `Situation: ${item.context}` : "",
               item.text ? `Prompt text: ${item.text}` : "",
