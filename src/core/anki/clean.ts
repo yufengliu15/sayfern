@@ -1,4 +1,5 @@
 // Cleaning Anki field values into plain words.
+import { foldReading } from "./words";
 
 const NAMED: Record<string, string> = {
   nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", ensp: " ", emsp: " ", thinsp: " ",
@@ -13,7 +14,8 @@ function decodeEntities(s: string): string {
         ? String.fromCodePoint(code)
         : "";
     }
-    return NAMED[body.toLowerCase()] ?? m;
+    const name = body.toLowerCase();
+    return Object.hasOwn(NAMED, name) ? NAMED[name] : m;
   });
 }
 
@@ -44,9 +46,16 @@ export function furiganaReading(value: string | undefined): string | undefined {
   if (!value) return undefined;
   const s = stripMarkup(value);
   if (!/\[[^\]]+\]/.test(s)) return undefined;
-  // Replace each bracketed segment's base with its reading; the base is the
-  // run of kanji right before the bracket (kana before it is kept as is).
-  const out = s.replace(/ ?([^\s[\]]*?)([\p{Script=Han}々〆ヶ]+)\[([^\]]*)\]/gu, (_m, lead: string, _base: string, reading: string) => lead + reading);
+  // Replace each bracketed segment's base with its reading: the text since the last space or bracket
+  // ("食べ物[たべもの]"). Kana before a run of kanji is kept when the reading leaves it out ("お茶[ちゃ]")
+  // or when it follows another segment, whose ending it is ("飲[の]み物[もの]").
+  const out = s.replace(/ ?([^\s[\]]+)\[([^\]]*)\]/g, (m: string, base: string, reading: string, at: number) => {
+    if (!/[\p{Script=Han}々〆ヶ\p{Script=Hiragana}\p{Script=Katakana}]/u.test(base)) return m;
+    const lead = /^([^\p{Script=Han}々〆ヶ]+)[\p{Script=Han}々〆ヶ]+$/u.exec(base)?.[1];
+    if (!lead) return reading;
+    const continues = m[0] !== " " && s[at - 1] === "]";
+    return !continues && reading.length > lead.length && foldReading(reading).startsWith(foldReading(lead)) ? reading : lead + reading;
+  });
   // Pinyin keeps its spaces; kana readings drop the segment separators.
   const r = /[A-Za-z\u00C0-\u024F]/.test(out) ? out.replace(/\s+/g, " ").trim() : out.replace(/\s+/g, "");
   return r || undefined;

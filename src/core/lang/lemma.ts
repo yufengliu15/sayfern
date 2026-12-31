@@ -50,8 +50,16 @@ wear: wore,worn; choose: chose,chosen; seek: sought; throw: threw,thrown; catch:
 forget: forgot,forgotten; teach: taught; eat: ate,eaten; drink: drank,drunk; sing: sang,sung; swim: swam,swum;
 fly: flew,flown; sleep: slept; sell: sold; fight: fought; hide: hid,hidden; ride: rode,ridden; wake: woke,woken;
 child: children; man: men; woman: women; person: people; foot: feet; tooth: teeth; mouse: mice; good: better,best;
-bad: worse,worst; far: further,farther; I: me; we: us; they: them; he: him; she: her
+bad: worse,worst; far: further,farther; I: me; we: us; they: them; he: him; she: her;
+half: halves; calf: calves; leaf: leaves; shelf: shelves; thief: thieves; sheaf: sheaves; life: lives; wife: wives; lens: lenses;
+attach: attaches; cast: casted,casting; change: changing; lunge: lunging; envelop: enveloped,enveloping
 `);
+
+/**
+ * Stems that lost a silent e before -ed, -ing, -er or -est: hop(ed) → hope, because hop doubles its
+ * consonant (hopped). Also curs(ed), breath(ed), past(ed), argu(ed), us(ed).
+ */
+const EN_SILENT_E = /(?:^|[^aeiou])[aeiouy][^aeiouwxy]$|[^s]s$|th$|ast$|[iu]$|^..$/;
 
 const enCandidates: CandidateFn = (w) => {
   const out: string[] = [];
@@ -61,18 +69,21 @@ const enCandidates: CandidateFn = (w) => {
     ...rules(w, [
       ["ies", ["y"]],
       ["ied", ["y"]],
-      ["ves", ["f", "fe"]],
-      ["es", ["", "e"]],
+      // Only hissing sounds add -es: dishes → dish, but planes → plane, caches → cache.
+      ["es", /(?:ss|x|sh|[^aeiou]ch)es$/.test(w) ? ["", "e"] : ["e", ""]],
       ["s", [""]],
-      ["ed", ["", "e"]],
-      ["ing", ["", "e"]],
+      ["ves", ["f", "fe"]],
       ["ier", ["y"]],
       ["iest", ["y"]],
-      ["er", ["", "e"]],
-      ["est", ["", "e"]],
       ["ly", [""]],
     ]),
   );
+  for (const suffix of ["ed", "ing", "er", "est"]) {
+    const stem = w.slice(0, w.length - suffix.length);
+    // singed → singe, but singing → sing.
+    const silentE = EN_SILENT_E.test(stem) || (suffix === "ed" && stem.endsWith("ng"));
+    out.push(...swap(w, suffix, silentE ? ["e", ""] : ["", "e"]));
+  }
   // Doubled consonant: stopped → stop, running → run.
   const m = w.match(/^(.+?)([bcdfgklmnprstvz])\2(ed|ing|er|est)$/);
   if (m) out.push(m[1] + m[2]);
@@ -90,7 +101,13 @@ decir: digo,dices,dice,dicen,dije,dijo,dijeron,diga,diré,dirá,dicho; poder: pu
 querer: quiero,quieres,quiere,quieren,quise,quiso,quiera,querré; saber: sé,sabes,sabe,supe,supo,sepa,sabré; poner: pongo,puse,puso,ponga,pondré,puesto;
 venir: vengo,vienes,viene,vienen,vine,vino,vinieron,venga,vendré; ver: veo,ves,ve,vi,vio,vea,visto; dar: doy,das,da,dan,di,dio,dieron,dé;
 salir: salgo,salga,saldré; traer: traigo,traje,trajo,traiga; oír: oigo,oye,oyen,oyó; conocer: conozco,conozca; volver: vuelto; escribir: escrito;
-abrir: abierto; romper: roto; morir: muerto; él: lo,le; ella: la
+abrir: abierto; romper: roto; morir: muerto; él: lo,le; ella: la;
+hacer: haces; poner: pones; salir: sales; seguir: sigo,siga,sigas; abrir: abras; adivinar: adivinas; alejar: alejas; amar: amas; andar: andas;
+ayudar: ayudas; bajar: bajas; beber: bebes; borrar: borras; buscar: buscas; cancelar: cancelas; cruzar: cruzas; deber: debes;
+escribir: escribas; evitar: evitas; leer: leas; marchar: marchamos; pisar: pisas; subir: subas; creer: crees; enseñar: enseñas;
+escuchar: escuchas; esperar: esperas; extrañar: extrañas; guardar: guardas; hablar: hablas; lavar: lavas; limpiar: limpias; llamar: llamas; mandar: mandas; matar: matas; mirar: miras; nadar: nadas;
+oler: hueles; pagar: pagas; parar: paras; pasar: pasas; pegar: pegas; quedar: quedas; quemar: quemas; sacar: sacas; saltar: saltas;
+secar: secas; tirar: tiras; tocar: tocas; tomar: tomas; usar: usas; valer: vales
 `);
 
 const ES_VERB: [string, string[]][] = [
@@ -109,12 +126,12 @@ const ES_VERB: [string, string[]][] = [
   ]),
 ];
 
-/** Stem vowel changes undone: puedo → podo (→ poder), quiero → quero, pido → pedo. */
+/** Stem vowel changes undone in a guessed infinitive: pueder → poder, quierer → querer, pidir → pedir, siguir → seguir. */
 function undoStemChange(w: string): string[] {
   const out: string[] = [];
   if (w.includes("ue")) out.push(w.replace(/ue(?=[^aeiou]*[aeiouáéíóú]?[^aeiou]*$)/, "o"));
   if (w.includes("ie")) out.push(w.replace(/ie(?=[^aeiou]*[aeiouáéíóú]?[^aeiou]*$)/, "e"));
-  if (/i[^aeiou]+[aeo]s?$|i[^aeiou]+en$/.test(w)) out.push(w.replace(/i(?=[^aeiou]+(?:[aeo]s?|en)$)/, "e"));
+  if (/i(?:[^aeiou]+|gu)ir$/.test(w)) out.push(w.replace(/i(?=(?:[^aeiou]+|gu)ir$)/, "e"));
   return out;
 }
 
@@ -125,10 +142,17 @@ const esCandidates: CandidateFn = (w) => {
   // Enclitic pronouns: dámelo → da, comerlo → comer.
   const encl = w.match(/^(.+?(?:ar|er|ir|ando|iendo))(me|te|se|lo|la|le|nos|os|los|las|les)+$/);
   if (encl) out.push(encl[1].normalize("NFD").replace(/́/g, "").normalize("NFC"));
+  // Plurals before verbs: casas is casa, not casar. Verb forms that look like a plural (hablas) are in ES_IRREGULAR.
+  out.push(
+    ...rules(w, [
+      ["ces", ["z"]],
+      // Nouns add -es after a vowel and one of these consonants (tren, mes); abres and lees are verbs.
+      ["es", /[aeiouáéíóú][djlnrsxyz]es$/.test(w) ? [""] : []],
+      ["s", [""]],
+    ]),
+  );
   const nouns = rules(w, [
-    ["ces", ["z"]],
     ["es", [""]],
-    ["s", [""]],
     ["a", ["o"]],
     ["as", ["o"]],
     ["ísimo", ["o", ""]],
@@ -143,8 +167,8 @@ const esCandidates: CandidateFn = (w) => {
 // ---------------------------------------------------------------- Portuguese
 
 const PT_IRREGULAR = irregular(`
-ser: sou,és,é,somos,são,era,eras,éramos,eram,fui,foi,fomos,foram,seja,sejam,sido,sendo,será,seria;
-ir: vou,vais,vai,vamos,vão,ia,iam,fui,foi,fomos,foram,vá,ido,indo; estar: estou,está,estamos,estão,estava,estive,esteve,estiveram,esteja;
+ser: sou,és,é,somos,são,era,eras,éramos,eram,foi,foram,seja,sejam,sido,sendo,será,seria;
+ir: vou,vais,vai,vamos,vão,ia,iam,fui,fomos,vá,ido,indo; estar: estou,está,estamos,estão,estava,estive,esteve,estiveram,esteja;
 ter: tenho,tens,tem,temos,têm,tinha,tive,teve,tiveram,tenha,terá; haver: há,havia,houve,haja; fazer: faço,faz,fazem,fiz,fez,fizeram,faça,farei,fará,feito;
 dizer: digo,diz,dizem,disse,disseram,diga,direi,dirá,dito; poder: posso,pode,podem,pude,pôde,puderam,possa; querer: quero,quer,querem,quis,quiseram,queira;
 saber: sei,sabe,soube,saiba; pôr: ponho,põe,pus,pôs,posto; vir: venho,vem,vêm,vim,veio,vieram,venha,vindo; ver: vejo,vê,veem,vi,viu,viram,veja,visto;
@@ -333,6 +357,11 @@ const RU_IRREGULAR = irregular(`
 я: меня,мне,мной; ты: тебя,тебе,тобой; он: его,ему,им,нём; она: её,ей,ней; мы: нас,нам,нами; вы: вас,вам,вами; они: их,им,ими,них;
 человек: люди,людей,людям,людьми; ребёнок: дети,детей,детям,детьми; хороший: лучше; плохой: хуже; большой: больше; маленький: меньше
 `);
+// Most texts write е for ё: идет, шел.
+for (const [form, lemma] of [...RU_IRREGULAR]) {
+  const plain = form.replace(/ё/g, "е");
+  if (!RU_IRREGULAR.has(plain)) RU_IRREGULAR.set(plain, lemma);
+}
 
 const RU_NOUN_ENDS = ["", "а", "я", "о", "е", "ь", "й", "ие", "ия"];
 
@@ -417,7 +446,7 @@ const KO_PARTICLES = [
 
 /** Verb and adjective endings → the dictionary form adds 다 to the stem. */
 const KO_ENDINGS = [
-  "었습니다", "았습니다", "였습니다", "겠습니다", "습니다", "ㅂ니다", "었어요", "았어요", "였어요", "었어", "았어", "였어", "었다", "았다", "였다",
+  "었습니다", "았습니다", "였습니다", "겠습니다", "습니다", "었어요", "았어요", "였어요", "었어", "았어", "였어", "었다", "았다", "였다",
   "어요", "아요", "여요", "에요", "예요", "세요", "으세요", "고", "지만", "는데", "은데", "니까", "으니까", "면", "으면", "서", "어서", "아서",
   "는", "은", "을", "ㄹ", "기", "게", "지", "죠", "어", "아", "다",
 ];
@@ -431,6 +460,13 @@ const koCandidates: CandidateFn = (w) => {
     out.push(`${stem}다`);
     // 해요 → 하다, 했어요 → 하다.
     if (stem.endsWith("해") || stem.endsWith("했")) out.push(`${stem.slice(0, -1)}하다`);
+  }
+  // ㅂ니다 is written into the stem's last syllable: 갑니다 → 가다, 압니다 → 알다 (a final ㄹ drops).
+  const formal = w.match(/^(.*)([가-힣])니다$/);
+  const code = formal ? formal[2].charCodeAt(0) - 0xac00 : 0;
+  if (formal && code % 28 === 17) {
+    const open = 0xac00 + code - 17;
+    out.push(`${formal[1]}${String.fromCharCode(open)}다`, `${formal[1]}${String.fromCharCode(open + 8)}다`);
   }
   // Contracted forms: 가요 → 가다, 봐요 → 보다, 줘요 → 주다, 와요 → 오다.
   const c = w.match(/^(.*?)(봐|줘|와|워|해|돼|했|됐|봤|줬|왔|웠)(요|어요|어|다|습니다)?$/);

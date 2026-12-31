@@ -102,15 +102,28 @@ export function selectAnki(words: AnkiWord[], mode: NonNullable<QuizSource["anki
   return out;
 }
 
-/** Headings of a document with their paragraph ranges. */
+/**
+ * Headings of a document with their paragraph ranges. A quiz source names its chapter by heading alone, so
+ * a heading that comes back later ("Exercises" in every unit) is numbered: "Exercises (2)".
+ */
 export function chaptersOf(paragraphs: LibraryParagraph[]): QuizChapter[] {
   const out: QuizChapter[] = [];
+  const headings = new Set(paragraphs.map((p) => p.heading?.trim()));
+  const seen = new Set<string>();
+  let current: string | undefined;
   for (const p of paragraphs) {
     const h = p.heading?.trim();
     if (!h) continue;
-    const last = out[out.length - 1];
-    if (last && last.heading === h) last.paragraphs = p.index - last.from + 1;
-    else out.push({ heading: h, from: p.index, paragraphs: 1 });
+    if (h === current) {
+      const last = out[out.length - 1];
+      last.paragraphs = p.index - last.from + 1;
+      continue;
+    }
+    current = h;
+    let heading = h;
+    for (let n = 2; seen.has(heading) || (n > 2 && headings.has(heading)); n++) heading = `${h} (${n})`;
+    seen.add(heading);
+    out.push({ heading, from: p.index, paragraphs: 1 });
   }
   return out;
 }
@@ -186,7 +199,8 @@ export async function gatherMaterial(deps: Stage2Deps, spec: QuizSpec, pastMista
         let paragraphs: LibraryParagraph[];
         if (source.chapter) {
           const all = await deps.library.getParagraphs(doc.id, 0, doc.paragraphCount);
-          paragraphs = all.filter((p) => p.heading?.trim() === source.chapter);
+          const chapter = chaptersOf(all).find((c) => c.heading === source.chapter);
+          paragraphs = chapter ? all.filter((p) => p.index >= chapter.from && p.index < chapter.from + chapter.paragraphs) : [];
         } else {
           const from = doc.checkpoint ? Math.max(0, doc.checkpoint.paragraph - 2) : 0;
           paragraphs = await deps.library.getParagraphs(doc.id, from, 40);

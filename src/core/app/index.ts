@@ -46,7 +46,7 @@ import type {
   Skill,
   Verdict,
 } from "../../shared/records";
-import { SKILLS } from "../../shared/records";
+import { SKILLS, fernStats } from "../../shared/records";
 import { LANGUAGE_META } from "../../shared/languages";
 import { buildCourseView, findUnit, type CourseView } from "../../shared/course";
 import { findScenario } from "../../shared/scenarios";
@@ -165,12 +165,18 @@ export class SayfernApp implements CoreApi {
   /** The background dictionary downloads, chained so only one runs at a time. */
   private dictionaryCheck: Promise<void> = Promise.resolve();
 
+  /** Background usage-log writes still running (meterModels). */
+  private readonly usageWrites = new Set<Promise<void>>();
+
   constructor(deps: SayfernAppDeps) {
     this.dataDir = deps.dataDir;
     this.now = deps.now ?? Date.now;
     // Every model call goes through the meter, so API-key spend is logged in one place.
     const usageLog = new UsageLog(join(this.dataDir, "records", "usage.json"), this.now);
-    this.models = meterModels(deps.models, usageLog);
+    this.models = meterModels(deps.models, usageLog, (write) => {
+      this.usageWrites.add(write);
+      void write.finally(() => this.usageWrites.delete(write));
+    });
     this.usage = new UsageService({ models: this.models, log: usageLog, fetch: deps.fetch ?? globalThis.fetch.bind(globalThis), now: this.now });
     this.localFetch = deps.ankiFetch ?? deps.fetch ?? globalThis.fetch.bind(globalThis);
     this.credentials = deps.credentials;
@@ -339,6 +345,14 @@ export class SayfernApp implements CoreApi {
   /** Resolves when no tutor turn is running (tests, shutdown). */
   async whenIdle(): Promise<void> {
     while (this.running.size) await Promise.allSettled([...this.running]);
+    // The usage log is written in the background after each reply: a stopped turn's write may still be on its way.
+    while (this.usageWrites.size) await Promise.allSettled([...this.usageWrites]);
+  }
+
+  /** Before quitting: waits for running turns, then writes practice time still held in memory. */
+  async flush(): Promise<void> {
+    await this.whenIdle();
+    await this.records.flush();
   }
 
   // ============================================================ settings, providers, auth
@@ -516,6 +530,7 @@ export class SayfernApp implements CoreApi {
       recent: sessions.slice(0, RECENT_COUNT),
       levels: levels.current,
       needsPlacement: Object.keys(levels.current).length === 0,
+      fern: fernStats(grammar, this.now()),
     };
     if (resume) home.resume = resume;
     if (reading) home.reading = reading;
@@ -1065,6 +1080,7 @@ export class SayfernApp implements CoreApi {
     await this.cancelLogin();
     await this.whenIdle();
     await this.whenAnkiFresh();
+    await this.records.close();
     const paths: string[] = [...ERASE_PATHS];
     if (!opts.keepSignIns) paths.push("credentials.json");
     for (const p of paths) await rm(join(this.dataDir, p), { recursive: true, force: true });
@@ -1079,6 +1095,9 @@ export class SayfernApp implements CoreApi {
     delete settings.pingId;
     delete settings.lastPingAt;
     delete settings.legacyImported;
+    if (settings.localServers) {
+      settings.localServers = Object.fromEntries(Object.entries(settings.localServers).map(([engine, { baseUrl }]) => [engine, { baseUrl }]));
+    }
     const library: LibraryDoc[] = [];
     for (const info of this.lang.languages()) library.push(...(await this.library.listDocs(info.id)));
     const data = {

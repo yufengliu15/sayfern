@@ -236,9 +236,11 @@ export function matchCards(coll: Collection, query: string, now: number): CollCa
   for (const raw of tokenize(query.trim())) {
     const neg = raw.startsWith("-");
     const tok = neg ? raw.slice(1) : raw;
-    const i = tok.indexOf(":");
-    const key = i > 0 && !tok.startsWith('"') ? tok.slice(0, i).toLowerCase() : "";
-    const val = key ? unquote(tok.slice(i + 1)) : unquote(tok);
+    // Quotes may wrap the whole term ("deck:My Deck") or its value (deck:"My Deck"). "\:" is a plain colon.
+    const term = /^".*"$/s.test(tok) ? tok.slice(1, -1) : tok;
+    const i = term.search(/(?<!\\):/);
+    const key = i > 0 ? term.slice(0, i).toLowerCase() : "";
+    const val = unquote(key ? term.slice(i + 1) : term);
     let p: (c: CollCard) => boolean;
     switch (key) {
       case "deck": {

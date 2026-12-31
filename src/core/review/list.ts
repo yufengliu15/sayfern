@@ -1,6 +1,7 @@
 // Review list (S2-01, S2-02): pure helpers that turn stored corrections into review items,
 // filter them and count them. Counts are computed here, never by a model (S1-25).
 import type { ChatMessage, Correction, GrammarPoint, SessionMeta } from "../../shared/records";
+import { sentenceAt } from "../../shared/sentence";
 import {
   type ReviewFilter,
   type ReviewItem,
@@ -8,18 +9,6 @@ import {
   type ReviewList,
   type ReviewStatusFilter,
 } from "../../shared/stage2";
-
-const SENTENCE_END = /[。！？!?\n]/;
-
-/** The sentence of `text` around `offset` (keeps its terminator). Same rule as the renderer's sentenceAt. */
-export function sentenceAt(text: string, offset: number): string {
-  let a = offset;
-  while (a > 0 && !SENTENCE_END.test(text[a - 1])) a--;
-  let b = offset;
-  while (b < text.length && !SENTENCE_END.test(text[b])) b++;
-  if (b < text.length && text[b] !== "\n") b++;
-  return text.slice(a, b).trim();
-}
 
 /** The learner sentence holding the problem, and that sentence with the fix applied. */
 export function sentenceAndRevision(c: Pick<Correction, "original" | "corrected">, messageText?: string): Pick<ReviewItem, "sentence" | "revised"> {

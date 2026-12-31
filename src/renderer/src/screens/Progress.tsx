@@ -37,16 +37,6 @@ function titleFor(s: ProgressStats): string {
   return t("The last 30 days");
 }
 
-function longestStreak(daily: ProgressStats["daily"]): number {
-  let best = 0;
-  let cur = 0;
-  for (const d of daily) {
-    cur = d.activeMs > 0 ? cur + 1 : 0;
-    best = Math.max(best, cur);
-  }
-  return best;
-}
-
 export function ProgressScreen({ language, navigate }: ProgressScreenProps) {
   const app = useApp();
   const L = app.lang.fontClass;
@@ -135,7 +125,7 @@ export function ProgressScreen({ language, navigate }: ProgressScreenProps) {
               <div className="ptile">
                 <span className="ptile-l">{t("Sessions")}</span>
                 <b>{fmtNumber(s.sessions)}</b>
-                <span>{s.sessions ? tn(longestStreak(s.daily), "Longest streak: {count} day", "Longest streak: {count} days") : t("Start one from Today")}</span>
+                <span>{s.sessions ? tn(s.longestStreak, "Longest streak: {count} day", "Longest streak: {count} days") : t("Start one from Today")}</span>
               </div>
             </div>
 

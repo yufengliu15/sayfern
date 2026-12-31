@@ -179,7 +179,7 @@ function NewDeck({ language, navigate }: { language: Language; navigate: Navigat
     setInstalling(true);
     try {
       await api.installDictionary(language);
-      await load();
+      setO(await api.deckOptions(language)); // not load(): it sets the form's defaults again
     } catch (e) {
       setError(errorText(e));
     } finally {

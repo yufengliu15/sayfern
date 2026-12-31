@@ -87,11 +87,19 @@ export async function runTurn(deps: TutorDeps, input: TurnInput): Promise<ChatMe
   if (!session) return unsavedError(deps, input, `Session not found: ${input.sessionId}`);
 
   const at = deps.now();
-  const user: ChatMessage = { id: deps.newId(), sessionId: session.id, role: "user", text: input.text, at };
+  let user: ChatMessage = { id: deps.newId(), sessionId: session.id, role: "user", text: input.text, at };
   if (input.pastedSpans?.length) user.pastedSpans = [...input.pastedSpans];
   if (input.spoken) user.spoken = true;
   try {
-    await records.appendMessage(user);
+    // Retry: the same text again right after a failed reply. Reuse the saved learner message and drop the
+    // failed reply, so the message is shown and counted once (its transcript was rolled back, runLoop).
+    const failed = await failedTurn(deps, session.id, input.text);
+    if (failed) {
+      await records.removeMessage(session.id, failed.reply.id);
+      user = failed.user;
+    } else {
+      await records.appendMessage(user);
+    }
   } catch (err) {
     return unsavedError(deps, input, errorText(err));
   }
@@ -109,11 +117,21 @@ export async function runTurn(deps: TutorDeps, input: TurnInput): Promise<ChatMe
     base,
     // Spoken messages carry a marker so the tutor knows the text came from speech recognition.
     // A text block, not a string: the same shape with and without the notes keeps the cached prefix identical (cache.ts).
-    userPi: { role: "user", content: [{ type: "text", text: input.spoken ? `${SPOKEN_MARKER} ${input.text}` : input.text }], timestamp: at },
+    userPi: { role: "user", content: [{ type: "text", text: user.spoken ? `${SPOKEN_MARKER} ${input.text}` : input.text }], timestamp: at },
     userMessageId: user.id,
     userText: input.text,
-    userSpoken: input.spoken === true,
+    userSpoken: user.spoken === true,
   });
+}
+
+/** The last exchange when it is this same text followed by a failed reply (not a stopped one). */
+async function failedTurn(deps: TutorDeps, sessionId: string, text: string): Promise<{ user: ChatMessage; reply: ChatMessage } | null> {
+  const messages = await deps.records.getMessages(sessionId);
+  const reply = messages[messages.length - 1];
+  const user = messages[messages.length - 2];
+  if (!reply || !user || reply.role !== "tutor" || user.role !== "user") return null;
+  if (!reply.error || reply.error === "Stopped" || user.text !== text) return null;
+  return { user, reply };
 }
 
 /** The tutor speaks first: hidden kickoff message in the transcript only. */
@@ -244,6 +262,8 @@ async function runLoop(deps: TutorDeps, li: LoopInput): Promise<ChatMessage> {
   let committed = transcript.length;
   let completedIterations = 0;
   let text = "";
+  /** text.length after the last fully completed iteration: the transcript already holds that much of the reply. */
+  let committedText = 0;
   const usage: UsageTotals = { input: 0, output: 0, cost: 0 };
   const activity: ToolActivity[] = [];
   let failure: TurnFailure | null = null;
@@ -349,6 +369,7 @@ async function runLoop(deps: TutorDeps, li: LoopInput): Promise<ChatMessage> {
       }
       transcript.push(message, ...results);
       committed = transcript.length;
+      committedText = text.length;
       completedIterations++;
 
       if (calls.length === 0) break;
@@ -392,8 +413,12 @@ async function runLoop(deps: TutorDeps, li: LoopInput): Promise<ChatMessage> {
     failure = new TurnFailure("The model sent an empty reply. Try again, or pick another model.", false);
   }
 
-  // Persist the transcript: drop the failed iteration; if nothing completed, drop the new user message too.
-  const finalTranscript = failure && (completedIterations === 0 || empty) ? base : transcript.slice(0, committed);
+  // Persist the transcript.
+  // - A failed turn is rolled back whole, so Retry starts clean (tool results already recorded stay recorded).
+  // - A stopped turn stays: the learner still sees their message and the partial reply, so the tutor must too.
+  let finalTranscript = transcript.slice(0, committed);
+  if (failure?.aborted && !empty) finalTranscript = [...transcript.slice(0, committed), stoppedTail(model, text.slice(committedText), deps.now())];
+  else if (failure) finalTranscript = base;
 
   const tutor: ChatMessage = {
     id: deps.newId(),
@@ -412,9 +437,7 @@ async function runLoop(deps: TutorDeps, li: LoopInput): Promise<ChatMessage> {
   if (sources.length) tutor.sources = sources;
 
   try {
-    await records.setTranscript(session.id, finalTranscript);
-    await records.appendMessage(tutor);
-    await records.addUsage(session.id, usage);
+    await records.finishTurn(session.id, { transcript: finalTranscript, message: tutor, usage });
     if (!failure) await markAsked(deps, session.id, tutor.text);
   } catch (err) {
     tutor.error ??= `Could not save the reply: ${errorText(err)}`;
@@ -423,6 +446,28 @@ async function runLoop(deps: TutorDeps, li: LoopInput): Promise<ChatMessage> {
 }
 
 const EVIDENCE_TOOL = "record_evidence";
+
+/** What the tutor is shown in place of a reply the learner stopped before any text arrived. */
+export const STOPPED_NOTE = "(The learner stopped this reply before it was written.)";
+
+/**
+ * The assistant message that closes a stopped turn in the transcript: the part of the reply the learner saw
+ * that is not in a completed iteration.
+ * After completed tool iterations the transcript already ends on a tool result, which a provider accepts
+ * an assistant message after; with no text at all a short note keeps user and assistant turns alternating.
+ */
+function stoppedTail(model: Model<Api>, text: string, at: number): AssistantMessage {
+  return {
+      role: "assistant",
+      content: [{ type: "text", text: text.trim() || STOPPED_NOTE }],
+      api: model.api,
+      provider: model.provider,
+      model: model.id,
+      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+      stopReason: "stop",
+      timestamp: at,
+  } as AssistantMessage;
+}
 
 /**
  * Added to a recording tool's result when no reply text exists yet. Some models (Sonnet 5.5 with

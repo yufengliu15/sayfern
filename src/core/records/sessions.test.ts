@@ -196,6 +196,9 @@ describe("sessions", () => {
         ]),
       ),
     );
+    assert.equal((await store.getSession(s.id))!.activeMs, 300, "counted at once in memory");
+    // Practice time is not written on every report (v0.35.0): flush() writes what is still in memory.
+    await store.flush();
     const reloaded = new JsonRecordsStore({ dataDir: dir });
     assert.equal((await reloaded.listCorrections({ language: "zh" })).length, 30);
     assert.equal((await reloaded.getSession(s.id))!.activeMs, 300);

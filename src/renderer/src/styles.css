@@ -253,6 +253,9 @@ html:lang(vi) { --serif: Georgia, "Times New Roman", serif; --sans: -apple-syste
   padding: 50px 14px 16px; display: flex; flex-direction: column; gap: 20px; position: relative;
 }
 .side-drag { position: absolute; inset: 0 0 auto 0; height: 44px; }
+/* Only the recent list gives way when the window is short; everything else keeps its height. */
+.side > * { flex-shrink: 0; }
+.side > .recent { flex-shrink: 1; }
 /* The logo is the language picker; the home button beside it opens Today. */
 .brand-row { position: relative; display: flex; align-items: center; gap: 6px; }
 .brand-row .ldd { min-width: 0; }
@@ -340,6 +343,17 @@ html:lang(vi) { --serif: Georgia, "Times New Roman", serif; --sans: -apple-syste
 .upd-go:hover small { text-decoration: underline; }
 .upd-x { flex-shrink: 0; width: 26px; height: 26px; margin: 5px 5px 0 0; border: 0; border-radius: 7px; background: transparent; color: color-mix(in srgb, var(--side-ink) 62%, transparent); display: inline-flex; align-items: center; justify-content: center; }
 .upd-x:hover { background: color-mix(in srgb, var(--side-ink) 8%, transparent); color: var(--side-ink); }
+/* Short windows (the minimum is 640px high): tighter spacing and a one-line update notice, so recent sessions stay visible.
+   Kept below the rules it overrides. */
+@media (max-height: 780px) {
+  .side { gap: 12px; padding-top: 46px; padding-bottom: 10px; }
+  .side > .recent { min-height: 60px; }
+  .upd-go { padding: 7px 0 7px 10px; align-items: center; }
+  .upd-go b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .upd-go small { display: none; }
+  .upd-x { margin: 3px 4px 3px 0; }
+  .foot .status { padding-top: 3px; padding-bottom: 3px; }
+}
 .hair { height: 1px; background: color-mix(in srgb, var(--side-ink) 14%, transparent); margin: 8px 10px; }
 .status { display: flex; align-items: center; gap: 9px; font-size: 12.5px; color: color-mix(in srgb, var(--side-ink) 72%, transparent); padding: 5px 10px; border: 0; background: transparent; text-align: left; min-width: 0; }
 button.status:hover { color: var(--side-ink); }
@@ -542,7 +556,14 @@ button.chip:hover { border-color: var(--line-hover); color: var(--ink); backgrou
 }
 .composer textarea::placeholder { color: var(--placeholder); }
 .composer textarea:disabled { background: transparent; }
-.composer .row { display: flex; align-items: center; gap: 6px; }
+.composer { container-type: inline-size; }
+.composer .row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.composer .row .mp { min-width: 0; }
+.composer .row .mp-btn { max-width: 100%; }
+/* A narrow composer (small window with the inspector open): the key hint goes, so the send button stays inside. */
+@container (max-width: 430px) {
+  .composer .kbd-hint { display: none; }
+}
 .kbd-hint { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-left: 4px; white-space: nowrap; }
 .send { width: 38px; height: 38px; border-radius: 11px; border: 0; background: var(--ink); color: var(--paper); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background 0.12s; }
 .send:hover:not(:disabled) { background: var(--fern); }
@@ -810,7 +831,7 @@ button.q:hover .q1 { color: var(--side-ink); text-decoration: underline; text-de
 .ph-p { max-width: 480px; font-size: 15.5px; line-height: 1.55; margin-bottom: 8px; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
 
 /* ================================================================ shared: pages, menus, switch */
@@ -831,7 +852,7 @@ button.q:hover .q1 { color: var(--side-ink); text-decoration: underline; text-de
 .banner { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--fern-dark); background: var(--fern-soft); border: 1px solid var(--fern-line); border-radius: 12px; padding: 5px 6px 5px 14px; margin: -8px 0 18px; animation: fade-up 0.2s ease-out; }
 .banner span { flex: 1; }
 .banner.bad { color: var(--seal); background: var(--seal-bg); border-color: var(--seal-line); }
-.banner.floating { position: absolute; top: 90px; left: 50%; transform: translateX(-50%); z-index: 20; width: min(560px, 80%); margin: 0; box-shadow: var(--shadow-pop); }
+.banner.floating { position: absolute; top: 90px; left: 50%; translate: -50%; z-index: 20; width: min(560px, 80%); margin: 0; box-shadow: var(--shadow-pop); }
 .btn-danger { background: var(--seal); border-color: var(--seal); color: var(--on-seal); }
 .btn-danger:hover:not(:disabled) { background: var(--seal-dark); border-color: var(--seal-dark); color: var(--on-seal); }
 .btn-danger-o { background: var(--seal-bg); border-color: var(--seal-line); color: var(--seal); }
@@ -858,7 +879,7 @@ button.q:hover .q1 { color: var(--side-ink); text-decoration: underline; text-de
 .switch { width: 40px; height: 24px; border-radius: 999px; border: 0; background: var(--track-strong); position: relative; flex-shrink: 0; transition: background 0.15s; padding: 0; }
 .switch i { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px color-mix(in srgb, var(--shadow-ink) 25%, transparent); transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .switch.on { background: var(--fern); }
-.switch.on i { transform: translateX(16px); }
+.switch.on i { transform: translateX(16px); background: var(--on-fern); }
 .switch:disabled { opacity: 0.5; }
 .switch:focus-visible { outline-offset: 3px; border-radius: 999px; }
 select.input.select {
@@ -879,8 +900,10 @@ textarea.input.ta { height: auto; padding: 11px 14px; line-height: 1.55; resize:
 .cover::after { content: ""; position: absolute; left: 7px; top: 0; bottom: 0; width: 1px; background: rgba(244, 240, 231, 0.3); }
 .cover-g { font-family: var(--zh); font-size: 28px; color: rgba(244, 240, 231, 0.92); margin-left: 6px; }
 .cover-textbook { background: var(--fern); }
+.cover-textbook .cover-g { color: var(--on-fern); }
 .cover-reader { background: var(--seal-2); }
-.cover-personal { background: #d9d1bf; }
+.cover-reader .cover-g { color: var(--on-seal); }
+.cover-personal { background: var(--track-strong); }
 .cover-personal .cover-g { color: var(--ink-3); }
 .cover-personal::after { background: color-mix(in srgb, var(--ink) 12%, transparent); }
 .cover-other { background: #8a7f68; }
@@ -990,7 +1013,7 @@ div.stop span { display: inline-flex; align-items: center; gap: 6px; height: 26p
 .atext.ja rt { font-family: var(--ja); font-size: 0.44em; color: var(--ink-3); }
 .atext.zh rt { font-size: 0.4em; }
 .seltool {
-  position: fixed; z-index: 150; transform: translateX(-50%); display: flex; gap: 2px; padding: 4px; background: var(--shadow-ink); border-radius: 12px;
+  position: fixed; z-index: 150; translate: -50%; display: flex; gap: 2px; padding: 4px; background: var(--shadow-ink); border-radius: 12px;
   box-shadow: 0 16px 32px -14px color-mix(in srgb, var(--shadow-ink) 60%, transparent); animation: pop-in 0.12s ease-out;
 }
 .seltool::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 10px; height: 10px; background: var(--shadow-ink); transform: translateX(-50%) rotate(45deg); border-radius: 2px; }
@@ -1356,3 +1379,34 @@ mark.pm { color: var(--fern-dark); background: linear-gradient(transparent 60%, 
 .anki-help { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.55; color: var(--ink-2); }
 .anki-help code { font-family: var(--mono); font-size: 12.5px; background: var(--paper-3); border-radius: 5px; padding: 1px 5px; user-select: text; }
 .anki-cmd { margin: 0; width: 100%; font-family: var(--mono); font-size: 12px; line-height: 1.6; background: var(--shadow-ink); color: var(--side-ink); border-radius: 10px; padding: 12px 14px; white-space: pre-wrap; user-select: text; }
+
+/* ---------- The fern: one leaf per pattern on your own (Today, session wrap-up) ---------- */
+.fernp { flex-shrink: 0; overflow: visible; }
+.fernp-stem { fill: none; stroke: var(--fern); stroke-width: 1.6; stroke-linecap: round; }
+.fernp-leaf { fill: var(--fern); }
+.fernp-leaf.fresh { fill: var(--fern-mid); animation: leaf-in 0.5s ease-out both; }
+.fernp-bud { fill: none; stroke: var(--fern-mid); stroke-width: 1.4; }
+.fernp.dark .fernp-stem { stroke: var(--side-accent); }
+.fernp.dark .fernp-leaf { fill: var(--side-accent); }
+.fernp.dark .fernp-leaf.fresh { fill: var(--side-ink); }
+.fernp.dark .fernp-bud { stroke: var(--side-ink); }
+@keyframes leaf-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .fernp-leaf.fresh { animation: none; } }
+
+.fern.card { display: flex; align-items: center; gap: 22px; padding: 16px 22px; margin-top: 16px; animation: fade-up 0.35s ease-out; }
+.fern-t { flex: 1; min-width: 0; }
+.fern-t h2 { font-family: var(--serif); font-weight: 400; font-size: 27px; line-height: 1.1; margin-top: 4px; }
+.fern-t p { font-size: 13.5px; color: var(--ink-3); line-height: 1.5; margin-top: 3px; }
+.fern-next { margin-top: 6px; text-align: left; }
+
+.win { display: flex; align-items: center; gap: 22px; margin: 14px 36px 0; padding: 16px 22px; border-radius: 18px; background: var(--forest); color: var(--side-ink); }
+.win .eyebrow { color: var(--side-accent); }
+.win-t { flex: 1; min-width: 0; }
+.win-t h3 { font-family: var(--serif); font-weight: 400; font-size: 28px; line-height: 1.1; margin-top: 4px; }
+.win-t p { font-size: 13.5px; line-height: 1.5; margin-top: 4px; color: color-mix(in srgb, var(--side-ink) 78%, transparent); }
+.win-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.win-chip { border: 1px solid color-mix(in srgb, var(--side-ink) 28%, transparent); background: color-mix(in srgb, var(--side-ink) 8%, transparent); color: var(--side-ink); border-radius: 999px; padding: 4px 11px; font-size: 14px; }
+.win-chip:hover { border-color: color-mix(in srgb, var(--side-ink) 60%, transparent); }
+.win-a { display: flex; flex-direction: column; align-items: stretch; gap: 8px; flex-shrink: 0; }
+.win-note { font-size: 12px; color: var(--side-accent); text-align: center; max-width: 170px; }
+.win-note.bad { color: var(--seal-on-side); }

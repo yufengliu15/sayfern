@@ -7,12 +7,15 @@ import type {
   AnkiSnapshot,
   ChatMessage,
   Correction,
-  DocKind,
   Difficulty,
+  DocKind,
+  FernStats,
   GrammarObservation,
+  GrammarPoint,
   GrammarSummary,
   Language,
   LearnerProfile,
+  LevelBand,
   LevelEstimate,
   LibraryDoc,
   LibraryHit,
@@ -21,7 +24,6 @@ import type {
   ProgressRange,
   ProgressStats,
   SavedWord,
-  LevelBand,
   SessionKind,
   SessionMeta,
   Skill,
@@ -62,6 +64,8 @@ export interface HomeView {
   levels: Partial<Record<Skill, LevelEstimate>>;
   /** True when no level estimate exists yet: offer placement. */
   needsPlacement: boolean;
+  /** The fern: one leaf per pattern on your own. */
+  fern: FernStats;
 }
 
 export interface SessionView {
@@ -85,6 +89,10 @@ export interface EndSummary {
   grammar: { summary: GrammarSummary; observations: GrammarObservation[] }[];
   newWords: WordUsage[];
   targets: PracticeTarget[];
+  /** Patterns that became "on your own" in this session (new leaves), for the win card. */
+  patternsOwn: GrammarPoint[];
+  /** The fern after this session. */
+  fern: FernStats;
 }
 
 export interface GrammarDetail {

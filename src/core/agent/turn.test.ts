@@ -198,7 +198,7 @@ test("text continues across iterations joined by a blank line", async () => {
   assert.match(reply.toolActivity![0].summary, /Checked Anki: 猫/);
 });
 
-test("abort mid-stream saves a Stopped message and leaves no dangling user message in the transcript", async () => {
+test("abort mid-stream saves a Stopped message; the transcript keeps the learner message and the partial reply", async () => {
   const h = makeHarness({ tokensPerSecond: 200 });
   const sid = await h.newSession();
   h.faux.setResponses([fauxAssistantMessage("这是一个很长很长的回答，".repeat(20))]);
@@ -219,7 +219,39 @@ test("abort mid-stream saves a Stopped message and leaves no dangling user messa
   const msgs = await h.records.getMessages(sid);
   assert.deepEqual(msgs.map((m) => m.role), ["user", "tutor"]);
   assert.equal(msgs[1].error, "Stopped");
-  assert.deepEqual(await h.records.getTranscript(sid), []);
+  // The learner still sees both, so the tutor must too (v0.35.0): the next turn follows a normal user/assistant pair.
+  const transcript = await h.records.getTranscript(sid);
+  assert.deepEqual(transcript.map((m) => m.role), ["user", "assistant"]);
+  assert.equal(userBlocks(transcript[0])[0], "你好");
+  const partial = transcript[1].role === "assistant" && transcript[1].content[0].type === "text" ? transcript[1].content[0].text : "";
+  assert.equal(partial, reply.text);
+
+  h.faux.setResponses([fauxAssistantMessage("好的。")]);
+  await h.tutor.runTurn({ sessionId: sid, text: "继续", model: h.model, signal: abort(), onEvent: () => {} });
+  assert.deepEqual((await h.records.getTranscript(sid)).map((m) => m.role), ["user", "assistant", "user", "assistant"]);
+});
+
+test("retry after a failed reply reuses the learner message: shown once, counted once", async () => {
+  const h = makeHarness();
+  const sid = await h.newSession();
+  h.faux.setResponses([fauxAssistantMessage([], { stopReason: "error", errorMessage: "429 rate limited" })]);
+  await h.tutor.runTurn({ sessionId: sid, text: "我喜欢喝咖啡", model: h.model, signal: abort(), onEvent: () => {} });
+  h.faux.setResponses([fauxAssistantMessage("我也喜欢！你每天喝几杯？")]);
+  const ev = h.events();
+  const reply = await h.tutor.runTurn({ sessionId: sid, text: "我喜欢喝咖啡", model: h.model, signal: abort(), onEvent: ev.onEvent });
+  assert.equal(reply.error, undefined);
+  const msgs = await h.records.getMessages(sid);
+  assert.deepEqual(msgs.map((m) => [m.role, m.text, !!m.error]), [["user", "我喜欢喝咖啡", false], ["tutor", reply.text, false]]);
+  assert.equal(ev.list[0].type, "user_saved");
+  assert.equal((await h.records.getWordUsage("zh", "咖啡"))!.count, 1, "the words of a retried message count once");
+  assert.deepEqual((await h.records.getTranscript(sid)).map((m) => m.role), ["user", "assistant"]);
+
+  // A different message after a failure is a new message, and a stopped reply is never replaced.
+  h.faux.setResponses([fauxAssistantMessage([], { stopReason: "error", errorMessage: "overloaded" })]);
+  await h.tutor.runTurn({ sessionId: sid, text: "两杯", model: h.model, signal: abort(), onEvent: () => {} });
+  h.faux.setResponses([fauxAssistantMessage("好。")]);
+  await h.tutor.runTurn({ sessionId: sid, text: "三杯", model: h.model, signal: abort(), onEvent: () => {} });
+  assert.deepEqual((await h.records.getMessages(sid)).map((m) => m.role), ["user", "tutor", "user", "tutor", "user", "tutor"]);
 });
 
 test("provider error is saved on the tutor message, transcript rolled back", async () => {
@@ -238,7 +270,7 @@ test("provider error is saved on the tutor message, transcript rolled back", asy
   assert.equal(msgs[3].error, "429 rate limited");
 });
 
-test("failure after a completed tool iteration keeps the completed part of the transcript", async () => {
+test("failure after a completed tool iteration rolls the whole turn back, so Retry starts clean", async () => {
   const h = makeHarness();
   const sid = await h.newSession();
   h.faux.setResponses([
@@ -247,8 +279,7 @@ test("failure after a completed tool iteration keeps the completed part of the t
   ]);
   const reply = await h.tutor.runTurn({ sessionId: sid, text: "猫", model: h.model, signal: abort(), onEvent: () => {} });
   assert.equal(reply.error, "overloaded");
-  const t = await h.records.getTranscript(sid);
-  assert.deepEqual(t.map((m) => m.role), ["user", "assistant", "toolResult"]);
+  assert.deepEqual(await h.records.getTranscript(sid), []);
 });
 
 test("empty reply (all output spent thinking) is an error, not a blank bubble; transcript rolled back", async () => {

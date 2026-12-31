@@ -237,7 +237,13 @@ export function CorrectionsItem({ item, fontClass: L, hideAnswers, selecting, se
           {!disputed && mode === "idle" && !selecting && (
             <span className="rv-acts">
               {!retrying && c.status !== "retried_ok" && (
-                <button className="linkb" onClick={() => setMode("retry")}>
+                <button
+                  className="linkb"
+                  onClick={() => {
+                    setShown(false);
+                    setMode("retry");
+                  }}
+                >
                   {t("Try again")}
                 </button>
               )}

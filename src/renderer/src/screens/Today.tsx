@@ -2,13 +2,15 @@
 import { useEffect, useState } from "react";
 import type { HomeView } from "../../../shared/api";
 import type { CourseView } from "../../../shared/course";
-import type { Language, Skill } from "../../../shared/records";
+import { MASTERY, type Language, type Skill } from "../../../shared/records";
 import { SCENARIOS } from "../../../shared/scenarios";
 import { api, errorText } from "../api";
+import { FernPlant } from "../components/FernPlant";
 import { Icon } from "../components/icons";
 import { PlacementStart } from "../components/PlacementStart";
 import { UnitStart } from "../components/UnitStart";
 import { useApp } from "../context";
+import { PLANT_LEAVES } from "../../../shared/fern";
 import { cls, fmtDuration, fmtNumber, fmtShortDate, KIND_LABEL } from "../lib/format";
 import { grammarRoute, sessionRoute, settingsRoute, type Navigate } from "../router";
 import { intlLocale, levelLabel, msg, t, tj, tn } from "../i18n";
@@ -202,6 +204,24 @@ export function TodayScreen({ language, navigate }: TodayScreenProps) {
             </div>
           </section>
         )}
+
+        <section className="fern card" aria-label={t("Your fern")}>
+          <FernPlant own={home.fern.own} fresh={home.fern.thisWeek} height={118} label={tn(home.fern.own, "{count} leaf", "{count} leaves")} />
+          <div className="fern-t">
+            <div className="eyebrow">
+              {t("Your fern")}
+              {home.fern.thisWeek > 0 && <> · {t("{n} new this week", { n: home.fern.thisWeek })}</>}
+              {home.fern.own > PLANT_LEAVES && <> · {tn(Math.floor((home.fern.own - 1) / PLANT_LEAVES), "{count} full fern", "{count} full ferns")}</>}
+            </div>
+            <h2>{home.fern.own > 0 ? tn(home.fern.own, "{count} leaf", "{count} leaves") : t("Not sprouted yet")}</h2>
+            <p>{t("A leaf grows for each pattern you use on your own: {uses} correct uses without help, in {sessions} different sessions.", { uses: MASTERY.uses, sessions: MASTERY.sessions })}</p>
+            {home.fern.next && (
+              <button className="linkb fern-next" onClick={() => navigate(grammarRoute(home.fern.next!.id))}>
+                {t("Closest to a new leaf: {pattern} ({uses} of {total} uses)", { pattern: home.fern.next.pattern, uses: Math.min(home.fern.next.uses, MASTERY.uses), total: MASTERY.uses })}
+              </button>
+            )}
+          </div>
+        </section>
 
         {home.needsPlacement && (
           <section className="place card" aria-label={t("Find your level")}>

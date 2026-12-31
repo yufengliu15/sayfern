@@ -121,17 +121,6 @@ export const COMPOSER_PLACEHOLDER: Record<Language, string> = {
   vi: "Trả lời bằng tiếng Việt…",
 };
 
-/** Sentence around a character offset: split on CJK and latin terminators and newlines. */
-export function sentenceAt(text: string, offset: number): string {
-  const isEnd = (ch: string) => /[。！？!?\n]/.test(ch);
-  let a = offset;
-  while (a > 0 && !isEnd(text[a - 1])) a--;
-  let b = offset;
-  while (b < text.length && !isEnd(text[b])) b++;
-  if (b < text.length && text[b] !== "\n") b++; // keep the terminator
-  return text.slice(a, b).trim();
-}
-
 export function cls(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(" ");
 }

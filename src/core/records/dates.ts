@@ -9,6 +9,12 @@ export function localDate(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/** The local date after `date`. DST-safe. */
+export function nextDate(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return localDate(new Date(y, m - 1, d + 1, 12).getTime());
+}
+
 /** The `count` local dates ending with the date of `nowMs`, oldest first. DST-safe. */
 export function lastDates(nowMs: number, count: number): string[] {
   const now = new Date(nowMs);

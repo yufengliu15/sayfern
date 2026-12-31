@@ -50,6 +50,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const [micError, setMicError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const pressedAt = useRef(0);
+  /** The box as it is now: the learner can type or send while a clip is being transcribed. */
+  const latest = useRef({ text, busy, disabled });
+  latest.current = { text, busy, disabled };
 
   useEffect(() => {
     if (mic !== "recording") return;
@@ -60,7 +63,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   useEffect(() => () => recorder.current?.cancel(), []);
 
   useEffect(() => {
-    if (mic !== "recording") return;
+    if (mic !== "starting" && mic !== "recording") return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -122,7 +125,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     const rec = (recorder.current ??= new Recorder());
     setMic("starting");
     try {
-      await rec.start(() => void finishRecording());
+      if (!(await rec.start(() => void finishRecording()))) return;
       setElapsed(0);
       setMic("recording");
     } catch (e) {
@@ -144,10 +147,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     try {
       const r = await api.transcribe({ audio: clip.audio, mime: clip.mime, language, sessionId, durationMs: clip.durationMs });
       const heard = r.text.trim();
-      if (voice?.prefs.autoSend && !text.trim() && !busy && !disabled) {
+      const now = latest.current;
+      if (voice?.prefs.autoSend && !now.text.trim() && !now.busy && !now.disabled) {
         onSend({ text: heard, spoken: true });
       } else {
-        const next = text.trim() ? `${text.trimEnd()} ${heard}` : heard;
+        const next = now.text.trim() ? `${now.text.trimEnd()} ${heard}` : heard;
         spoken.current.push(heard);
         setText(next);
         requestAnimationFrame(() => {
@@ -232,7 +236,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           aria-label={t("Voice input")}
           aria-pressed={mic === "recording"}
           title={micLabel}
-          disabled={disabled || mic === "starting" || mic === "transcribing"}
+          // Not disabled while starting: that would drop keyboard focus before the recording can be stopped.
+          disabled={disabled || mic === "transcribing"}
+          onKeyDown={(e) => {
+            // Holding Enter repeats the click: one press toggles once.
+            if (e.key === "Enter" && e.repeat) e.preventDefault();
+          }}
           onPointerDown={() => {
             pressedAt.current = performance.now();
             if (mic === "idle") void startRecording();
@@ -241,7 +250,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             // Held down for a while: push to talk, releasing stops.
             if (mic === "recording" && performance.now() - pressedAt.current > 450) void finishRecording();
           }}
-          onClick={() => {
+          onClick={(e) => {
+            // No pointer behind this click (keyboard, screen reader): it toggles.
+            if (e.detail === 0) {
+              if (mic === "idle") void startRecording();
+              else if (mic === "recording") void finishRecording();
+              return;
+            }
             if (mic === "recording" && performance.now() - pressedAt.current <= 450 && (recorder.current?.elapsedMs() ?? 0) > 450) void finishRecording();
           }}
         >

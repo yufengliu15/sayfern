@@ -1,12 +1,15 @@
 // End-of-session summary: corrections, grammar observed, new words, Anki targets.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { EndSummary } from "../../../shared/api";
-import type { ChatMessage, Correction, Language } from "../../../shared/records";
+import { MASTERY, type ChatMessage, type Correction, type Language } from "../../../shared/records";
+import { errorText } from "../api";
+import { copyShareCard, saveShareCard, type ShareCard } from "../lib/shareCard";
+import { FernPlant } from "./FernPlant";
 import type { ModelRef } from "../../../shared/types";
 import { cls, fmtDuration, fontOf, STATE_CLASS, STATE_LABEL } from "../lib/format";
 import { CorrectionCard } from "./CorrectionCard";
 import { Icon } from "./icons";
-import { t, tn } from "../i18n";
+import { intlLocale, langName, t, tn } from "../i18n";
 
 export interface EndSessionSheetProps {
   summary: EndSummary;
@@ -25,11 +28,43 @@ export function EndSessionSheet({ summary, language, messages, model, onCorrecti
   const grammarById = Object.fromEntries(summary.grammar.map((g) => [g.summary.point.id, g.summary]));
   const used = summary.targets.filter((x) => x.status === "used");
   const L = fontOf(language);
+  const fresh = summary.patternsOwn.length;
+  const [shared, setShared] = useState<{ ok: boolean; text: string } | null>(null);
+  const [sharing, setSharing] = useState(false);
+
+  // The win card as an image: this session's wins and the fern, with nothing the learner wrote.
+  const shareCard = (): ShareCard => ({
+    title: t("{language} practice with Sayfern", { language: langName(language) }),
+    date: new Date(summary.session.endedAt ?? summary.session.updatedAt).toLocaleDateString(intlLocale(), { month: "short", day: "numeric", year: "numeric" }),
+    stats: [
+      ...(fresh > 0 ? [{ n: String(fresh), label: tn(fresh, "new pattern on my own", "new patterns on my own") }] : []),
+      { n: String(summary.newWords.length), label: tn(summary.newWords.length, "word used for the first time", "words used for the first time") },
+      { n: fmtDuration(summary.session.activeMs), label: t("of practice") },
+      ...(fresh > 0 ? [] : [{ n: String(summary.grammar.length), label: tn(summary.grammar.length, "pattern used", "patterns used") }]),
+    ],
+    patterns: summary.patternsOwn.map((p) => p.pattern || p.name),
+    leaves: summary.fern.own,
+    fresh,
+    leavesLabel: tn(summary.fern.own, "{count} leaf on my fern", "{count} leaves on my fern"),
+  });
+  const share = async (how: "copy" | "save") => {
+    setSharing(true);
+    try {
+      if (how === "copy") await copyShareCard(shareCard());
+      else await saveShareCard(shareCard(), `sayfern-${language}-${new Date().toISOString().slice(0, 10)}.png`);
+      setShared({ ok: true, text: how === "copy" ? t("Image copied") : t("Image saved") });
+    } catch (e) {
+      setShared({ ok: false, text: t("Couldn't make the image: {error}", { error: errorText(e) }) });
+    } finally {
+      setSharing(false);
+    }
+  };
 
   useEffect(() => {
     ref.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      // In a correction's form, Escape only leaves that form.
+      if (e.key === "Escape" && !(e.target as HTMLElement).matches("form input")) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -47,6 +82,42 @@ export function EndSessionSheet({ summary, language, messages, model, onCorrecti
             <Icon name="x" />
           </button>
         </header>
+
+        <section className="win" aria-label={t("Your fern")}>
+          <FernPlant own={summary.fern.own} fresh={fresh} dark height={124} label={tn(summary.fern.own, "{count} leaf", "{count} leaves")} />
+          <div className="win-t">
+            <div className="eyebrow">{t("Your fern")}</div>
+            <h3>{fresh > 0 ? tn(fresh, "{count} new leaf on your fern", "{count} new leaves on your fern") : tn(summary.fern.own, "{count} leaf", "{count} leaves")}</h3>
+            {fresh > 0 ? (
+              <div className="win-chips">
+                {summary.patternsOwn.slice(0, 4).map((p) => (
+                  <button key={p.id} className={cls("win-chip", L)} title={p.name} onClick={() => onOpenGrammar(p.id)}>
+                    {p.pattern || p.name}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p>
+                {summary.fern.next
+                  ? t("Closest to a new leaf: {pattern} ({uses} of {total} uses)", { pattern: summary.fern.next.pattern, uses: Math.min(summary.fern.next.uses, MASTERY.uses), total: MASTERY.uses })
+                  : t("A leaf grows for each pattern you use on your own.")}
+              </p>
+            )}
+          </div>
+          <div className="win-a">
+            <button className="btn btn-light" disabled={sharing} onClick={() => void share("copy")}>
+              <Icon name="copy" size={15} /> {t("Copy image")}
+            </button>
+            <button className="btn btn-ghost" disabled={sharing} onClick={() => void share("save")}>
+              <Icon name="download" size={15} /> {t("Save image")}
+            </button>
+            {shared && (
+              <span className={cls("win-note", !shared.ok && "bad")} role="status">
+                {shared.text}
+              </span>
+            )}
+          </div>
+        </section>
 
         <div className="sheet-stats">
           <Stat n={summary.corrections.length} label={tn(summary.corrections.length, "thing to fix", "things to fix")} />

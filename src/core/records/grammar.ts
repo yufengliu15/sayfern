@@ -8,6 +8,7 @@ import type {
   Language,
   SourceRef,
 } from "../../shared/records";
+import { MASTERY } from "../../shared/records";
 import type { GrammarPointInput } from "../contracts";
 
 function filled(v: unknown): v is string {
@@ -97,6 +98,7 @@ function rateOf(c: GrammarCounts): number | null {
  * Quiz evidence (S2-09) is counted apart in `quiz` and never feeds `counts`, `rate` or
  * `lastUsedAt` (spontaneous use). A correct quiz answer is prompted practice: it can move a
  * point to "with_help" but never to "independent", whatever its assistance says.
+ * "independent" needs MASTERY.uses correct uses without help in MASTERY.sessions different sessions.
  */
 export function summarizeGrammar(point: GrammarPoint, observations: GrammarObservation[]): GrammarSummary {
   const counts = emptyCounts();
@@ -104,8 +106,12 @@ export function summarizeGrammar(point: GrammarPoint, observations: GrammarObser
   let quizLast: number | undefined;
   let state: GrammarState = "introduced";
   let lastUsedAt: number | undefined;
-  for (const o of observations) {
-    if (o.grammarId !== point.id) continue;
+  let ownUses = 0;
+  const ownSessions = new Set<string>();
+  let reachedAt: number | undefined;
+  // Oldest first, so `reachedAt` is the use that completed the rule.
+  const mine = observations.filter((o) => o.grammarId === point.id).sort((a, b) => a.at - b.at);
+  for (const o of mine) {
     if (isQuizObservation(o)) {
       if (o.verdict in quizCounts) quizCounts[o.verdict]++;
       if (o.verdict === "correct" && state === "introduced") state = "with_help";
@@ -114,8 +120,15 @@ export function summarizeGrammar(point: GrammarPoint, observations: GrammarObser
     }
     if (o.verdict in counts) counts[o.verdict]++;
     if (o.verdict === "correct") {
-      if (o.assistance === "independent") state = "independent";
-      else if (state !== "independent") state = "with_help";
+      if (state === "introduced") state = "with_help";
+      if (o.assistance === "independent") {
+        ownUses++;
+        ownSessions.add(o.sessionId);
+        if (reachedAt === undefined && ownUses >= MASTERY.uses && ownSessions.size >= MASTERY.sessions) {
+          reachedAt = o.at;
+          state = "independent";
+        }
+      }
     }
     if (lastUsedAt === undefined || o.at > lastUsedAt) lastUsedAt = o.at;
   }
@@ -124,6 +137,7 @@ export function summarizeGrammar(point: GrammarPoint, observations: GrammarObser
     state,
     counts,
     rate: rateOf(counts),
+    own: { uses: ownUses, sessions: ownSessions.size, ...(reachedAt !== undefined ? { reachedAt } : {}) },
   };
   if (lastUsedAt !== undefined) summary.lastUsedAt = lastUsedAt;
   if (quizLast !== undefined) summary.quiz = { counts: quizCounts, rate: rateOf(quizCounts), lastAt: quizLast };

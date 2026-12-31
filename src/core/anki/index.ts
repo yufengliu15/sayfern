@@ -170,6 +170,14 @@ function normalizeConfig(input: Partial<AnkiConfig> | null | undefined): AnkiCon
   return config;
 }
 
+/** The linked decks and fields a language's snapshot is built from, as stored with it. */
+function mappingKey(config: AnkiConfig, language: Language): string {
+  return JSON.stringify(config.decks.filter((d) => d.language === language && d.wordField));
+}
+
+/** `mapping` (mappingKey at sync time) is absent from older snapshots. */
+type StoredSnapshot = AnkiSnapshot & { mapping?: string };
+
 function copyConfig(c: AnkiConfig): AnkiConfig {
   const out: AnkiConfig = { ...c, decks: c.decks.map((d) => ({ ...d })) };
   if (c.exportDecks) out.exportDecks = { ...c.exportDecks };
@@ -193,7 +201,7 @@ export class AnkiConnectService implements AnkiService {
   private readonly now: () => number;
   private readonly timeoutMs?: number;
   private config: AnkiConfig | null = null;
-  private readonly snapshots = new Map<Language, AnkiSnapshot | null>();
+  private readonly snapshots = new Map<Language, StoredSnapshot | null>();
   private readonly syncing = new Map<Language, Promise<AnkiSnapshot>>();
   private readonly wordCache = new WeakMap<AnkiSnapshot, AnkiWord[]>();
 
@@ -288,8 +296,8 @@ export class AnkiConnectService implements AnkiService {
   }
 
   private async pull(language: Language): Promise<AnkiSnapshot> {
-    const { decks } = await this.getConfig();
-    const linked = decks.filter((d) => d.language === language);
+    const config = await this.getConfig();
+    const linked = config.decks.filter((d) => d.language === language);
     if (linked.length === 0) throw new Error("No Anki deck is linked to this language yet. Choose one in Settings.");
     const mappings = linked.filter((d) => d.wordField);
     if (mappings.length === 0) throw new Error("Choose which field holds the word for your Anki deck in Settings.");
@@ -345,14 +353,19 @@ export class AnkiConnectService implements AnkiService {
       }
     }
 
+    const mapping = mappingKey(config, language);
+    // The learner linked other decks or fields meanwhile: these cards are from the old ones.
+    if (mappingKey(await this.getConfig(), language) !== mapping) return this.pull(language);
+
     const list = [...cards.values()];
-    const snap: AnkiSnapshot = {
+    const snap: StoredSnapshot = {
       language,
       syncedAt: now,
       cards: list,
       reviewedToday: todayIds.size,
       reviewsLast7d,
       matureCount: list.filter((c) => c.interval >= MATURE_DAYS).length,
+      mapping,
     };
     if (history) snap.historyDays = history.days;
     await writeJsonAtomic(this.snapshotPath(language), snap);
@@ -411,20 +424,20 @@ export class AnkiConnectService implements AnkiService {
     }
   }
 
-  async snapshot(language: Language): Promise<AnkiSnapshot | null> {
+  async snapshot(language: Language): Promise<StoredSnapshot | null> {
     if (!this.snapshots.has(language)) {
-      this.snapshots.set(language, await readJson<AnkiSnapshot>(this.snapshotPath(language)));
+      this.snapshots.set(language, await readJson<StoredSnapshot>(this.snapshotPath(language)));
     }
     return this.snapshots.get(language) ?? null;
   }
 
   async ensureFresh(language: Language, maxAgeMs: number): Promise<AnkiSnapshot | null> {
-    let current: AnkiSnapshot | null = null;
+    let current: StoredSnapshot | null = null;
     try {
       current = await this.snapshot(language);
       const config = await this.getConfig();
       if (!config.enabled || !config.decks.some((d) => d.language === language && d.wordField)) return current;
-      if (current && this.now() - current.syncedAt < maxAgeMs) return current;
+      if (current && current.mapping === mappingKey(config, language) && this.now() - current.syncedAt < maxAgeMs) return current;
       return await this.sync(language);
     } catch {
       return current;

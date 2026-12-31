@@ -65,18 +65,11 @@ export function OnboardingScreen({ navigate }: OnboardingScreenProps) {
       const placeIn = ordered.find((l) => levels[l] === PLACE);
       await app.updateSettings({ onboarded: true, languages: ordered, language: placeIn ?? ordered[0], sendWeeklyPing: ping });
       if (then === "settings") return navigate(settingsRoute("anki"));
-      if (then === "decks" || ankiPlan === "generate") {
-        await app.refreshSessions();
-        return navigate(deckRoute());
-      }
-      if (placeIn) {
-        const v = await api.startPlacement(placeIn, bands[placeIn]);
-        await app.refreshSessions();
-        navigate(sessionRoute(v.meta.id));
-      } else {
-        await app.refreshSessions();
-        navigate("today");
-      }
+      // With a deck to make too, the level chat waits in the sidebar while the deck page opens.
+      const placement = placeIn && (await api.startPlacement(placeIn, bands[placeIn]));
+      await app.refreshSessions();
+      if (then === "decks" || ankiPlan === "generate") return navigate(deckRoute());
+      navigate(placement ? sessionRoute(placement.meta.id) : "today");
     } catch (e) {
       setError(errorText(e));
       setBusy(false);

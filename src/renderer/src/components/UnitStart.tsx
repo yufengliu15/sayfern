@@ -20,11 +20,11 @@ export function UnitStart({ unit, fontClass, busy, onStart, onClose }: UnitStart
   useEffect(() => {
     ref.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !busy) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, busy]);
 
   return (
     <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
@@ -39,7 +39,7 @@ export function UnitStart({ unit, fontClass, busy, onStart, onClose }: UnitStart
           </button>
         </header>
         <p className={cls("cr-ask-pats", fontClass)}>{unit.patterns.join(" · ")}</p>
-        <p className="cr-ask-q">{t("Begin Course?")}</p>
+        <p className="cr-ask-q">{t("Start this unit?")}</p>
         <div className="cr-ask-a">
           <button className="btn btn-p" disabled={busy} onClick={() => onStart(true)}>
             {busy ? t("Starting…") : t("Begin Lesson")}

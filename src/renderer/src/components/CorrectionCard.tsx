@@ -1,9 +1,10 @@
 // S1-06 / S1-20: a correction the learner can retry, reveal or dispute.
 import { useState } from "react";
 import type { Correction, GrammarSummary, Language } from "../../../shared/records";
+import { sentenceAt } from "../../../shared/sentence";
 import type { ModelRef } from "../../../shared/types";
 import { api, errorText } from "../api";
-import { cls, fontOf, sentenceAt } from "../lib/format";
+import { cls, fontOf } from "../lib/format";
 import { Icon } from "./icons";
 import { msg, t } from "../i18n";
 

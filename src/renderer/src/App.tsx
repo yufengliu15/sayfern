@@ -47,6 +47,7 @@ function Shell() {
 
   // F-10: ⌘N new session, ⌘1..6 navigation.
   useEffect(() => {
+    if (route.name === "onboarding") return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
       if (e.key.toLowerCase() === "n") {
@@ -59,7 +60,7 @@ function Shell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [app]);
+  }, [app, route.name]);
 
   if (route.name === "onboarding") {
     return (

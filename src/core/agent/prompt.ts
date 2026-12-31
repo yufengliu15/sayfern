@@ -339,7 +339,8 @@ function learnerBlock(d: PromptData): string {
 }
 
 function followUpBlock(d: PromptData): string {
-  if (d.followUps.length === 0) return "";
+  // A placement chat is a diagnostic: nothing to bring back.
+  if (d.followUps.length === 0 || d.session.kind === "placement") return "";
   let earlierSession = false;
   const lines = d.followUps.map((g, i) => {
     const head = `${i + 1}. ${g.point.pattern || g.point.id} (${g.point.name || g.point.id}), ${g.state.replace("_", " ")}`;
@@ -352,7 +353,7 @@ function followUpBlock(d: PromptData): string {
   return [
     "# Grammar to revisit",
     "Create natural chances for the learner to use these in their answers.",
-    "Item 1 is the priority: bring it in within your first two replies. Then work in the others when the conversation allows.",
+    "Item 1 is the priority: if the learner has not had a chance to use it yet in this conversation, make one in this reply or the next. Once they have, work in the others when the conversation allows.",
     ...(earlierSession
       ? ["You may refer back to the earlier session once, briefly (what they talked about, not the mistake). Never repeat an old correction."]
       : []),
@@ -361,7 +362,7 @@ function followUpBlock(d: PromptData): string {
 }
 
 function targetBlock(d: PromptData): string {
-  if (d.targets.length === 0) return "";
+  if (d.targets.length === 0 || d.session.kind === "placement") return "";
   const lines = d.targets.map((t) => {
     const extra = [t.reading, t.meaning].filter(Boolean).join(", ");
     return `- ${t.word}${extra ? ` (${extra})` : ""}`;
@@ -382,7 +383,7 @@ function ago(ms: number): string {
 
 /** Compact vocabulary summary from Anki (S1-14). Kept short: it is sent every turn. */
 function ankiBlock(d: PromptData): string {
-  if (!d.anki) return "";
+  if (!d.anki || d.session.kind === "placement") return "";
   const o = d.anki.overview;
   const c = o.counts;
   const fmt = (x: number) => x.toLocaleString("en-US");
@@ -505,12 +506,10 @@ function sessionBlock(d: PromptData): string {
     case "reading": {
       const r = d.reading;
       if (!r) return "# Session: reading\nThe document for this session is no longer in the library. Chat about what they have been reading.";
-      const passage = r.paragraphs.map((p) => `¶${p.index}${p.index === r.current ? " (checkpoint)" : ""} ${p.text}`).join("\n\n");
+      // The passage moves with the checkpoint, so it rides in the notes (readingNow): the system prompt stays cacheable.
       return [
         `# Session: reading "${r.doc.title}"`,
-        `The learner is reading this document; their checkpoint is ¶${r.current}. Current passage:`,
-        passage || "(no text)",
-        "",
+        "The learner is reading this document. The notes for each reply give their checkpoint and the passage around it (# Reading now).",
         "Ask comprehension questions and personal follow-up questions about the passage.",
         "When you explain grammar or vocabulary, ground it in the learner's own materials: call search_library to find examples from their library.",
         "Call update_checkpoint with the paragraph number when the learner has clearly finished a paragraph.",
@@ -524,6 +523,14 @@ function sessionBlock(d: PromptData): string {
       return "# Session: open conversation\nChat about whatever interests the learner. Follow their lead and keep it personal.";
     }
   }
+}
+
+/** The passage around the reading checkpoint (notes: it changes when the checkpoint moves). */
+function readingNow(d: PromptData): string {
+  const r = d.session.kind === "reading" ? d.reading : null;
+  if (!r) return "";
+  const passage = r.paragraphs.map((p) => `¶${p.index}${p.index === r.current ? " (checkpoint)" : ""} ${p.text}`).join("\n\n");
+  return ["# Reading now", `Their checkpoint is ¶${r.current}. Current passage:`, passage || "(no text)"].join("\n");
 }
 
 /** Role-play picked on Today (src/shared/scenarios.ts). */
@@ -580,14 +587,26 @@ const FEEDBACK_RULES = [
   `- Messages starting with ${SPOKEN_MARKER} were spoken and transcribed by speech recognition: ignore punctuation, capitals and spacing, treat a wrong character with the right sound as a likely transcription slip (not an error), and never judge pronunciation from the text. Leave ${SPOKEN_MARKER} out of \`original\`.`,
 ].join("\n");
 
-const TOOL_PROTOCOL = [
+const toolProtocol = (d: Pick<PromptData, "course">) => [
   "# Tool protocol",
   "Write your reply text FIRST, as normal text: your thinking is never shown to the learner. Then, at the very end, call record_evidence once, on every turn that answers a learner message (pass empty lists when there is nothing to record). Never call it before the reply or twice in a turn.",
   "The app shows corrections only from that call. Never put corrections in your reply text.",
   "If a record_evidence result says \"No reply text yet\", the learner has seen nothing from you: write your reply now as plain text, without a tool call and without mentioning this.",
-  "Other tools (search_library, course, and the anki_* tools when offered) may be called before you reply when you need their results.",
+  `Other tools (search_library, ${d.course ? "course, " : ""}and the anki_* tools when offered) may be called before you reply when you need their results.`,
   "Call tools only through the tool interface. Never write a tool call, a tool name or tool arguments (JSON) in your reply text: the learner sees everything you write.",
 ].join("\n");
+
+/**
+ * Levels outside placement (S1-04): the estimate follows what the learner writes. Rare on purpose
+ * (tools.ts takes one observed estimate per skill and session), so the persona does not flip mid-chat.
+ */
+function levelRule(d: Pick<PromptData, "session" | "info">): string {
+  if (d.session.kind === "placement") return "";
+  return [
+    "# Level estimates",
+    `The notes give the learner's current level estimates. When there is none for writing, or at least five of their messages in this conversation clearly sit above or below it, add a \`level\` entry to record_evidence (skill "writing", a value from ${d.info.levels.join(", ")}, with the evidence in one sentence). At most once per conversation, and never from a single message.`,
+  ].join("\n");
+}
 
 /** Which language explanations, corrections and grammar names are written in. */
 export function explanationBlock(d: Pick<PromptData, "info" | "explain" | "levels" | "session">): string {
@@ -679,7 +698,7 @@ function beginnerPersonaBlock(d: PromptData) {
     `- At most ${n} new ${name} words per reply, each glossed in ${own} in brackets the first time. If a sentence may still be too hard for them, add its ${own} meaning in brackets after it.`,
     `- Write 1 or 2 short ${name} sentences per reply${room(TUNING.sentenceCap.beginner)}.`,
     ONE_QUESTION,
-    `- Ask it in ${name} they can answer with words they have. If they may lack the words, give the start of an answer to complete.`,
+    `- Ask it in ${name} they can answer with words they have. If they may lack the words, give the start of an answer to complete. A comprehension check in ${own} counts as that one question: in a reply that checks understanding, ask nothing else.`,
     ...(hasTargets(d)
       ? [
           `- To bring in a target (a course point, grammar to revisit, an Anki word or a practice focus): ${d.session.unitId && !unitLesson(d.session) ? "" : "if it is a grammar point they have not met yet (a course point or a practice focus), explain it first, as in the hard rule. Then "}use it yourself in a natural sentence and ask the question whose most natural answer uses it. One point at a time. Never list or drill targets.`,
@@ -722,10 +741,12 @@ export function renderPrompt(d: PromptData) {
     pacingBlock(d),
     NOTES_RULE,
     FEEDBACK_RULES,
-    TOOL_PROTOCOL,
+    levelRule(d),
+    toolProtocol(d),
   ]);
   const notes = joinBlocks([
     levelLines(d),
+    readingNow(d),
     unitProgressBlock(d),
     courseBlock(d),
     pacingFacts(d),

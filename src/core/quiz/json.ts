@@ -50,7 +50,10 @@ function salvageArray(s: string): unknown[] | undefined {
   return out.length ? out : undefined;
 }
 
-/** The JSON value in a model reply, or null. A truncated items array comes back as `{ items: [...] }`. */
+/**
+ * The JSON value in a model reply, or null. Brackets in the prose around it ("[draft]", "[1]") are skipped.
+ * A truncated items array comes back as `{ items: [...] }`.
+ */
 export function extractJson(raw: string): unknown {
   const cleaned = raw.replace(/```(?:json)?/gi, "").trim();
   const whole = tryParse(cleaned);
@@ -59,12 +62,14 @@ export function extractJson(raw: string): unknown {
     const c = cleaned[i];
     if (c !== "{" && c !== "[") continue;
     const end = matchingClose(cleaned, i);
-    if (end > i) {
-      const v = tryParse(cleaned.slice(i, end + 1));
-      if (v !== undefined) return v;
-    }
-    break;
+    const part = end < 0 ? cleaned.slice(i) : cleaned.slice(i, end + 1);
+    const v = tryParse(part);
+    // No caller asks for a list of bare numbers: "[1]" is a footnote mark.
+    if (v !== undefined && !(Array.isArray(v) && v.every((x) => typeof x === "number"))) return v;
+    const salvaged = v === undefined ? salvageArray(part) : undefined;
+    if (salvaged) return { items: salvaged };
+    if (end < 0) break;
+    i = end;
   }
-  const salvaged = salvageArray(cleaned);
-  return salvaged ? { items: salvaged } : null;
+  return null;
 }

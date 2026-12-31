@@ -369,7 +369,8 @@ describe("grammar state rules with quiz evidence (S2-09)", () => {
   });
 
   it("conversation use still makes a point independent; quiz misses don't change it", () => {
-    const s = summarizeGrammar(point, [ob({ at: 2 }), ob({ origin: "quiz", sessionId: "quiz:q", verdict: "incorrect", at: 9 })]);
+    // "independent" takes 3 correct uses without help in 2 sessions (MASTERY).
+    const s = summarizeGrammar(point, [ob({ at: 0, sessionId: "s0" }), ob({ at: 1 }), ob({ at: 2 }), ob({ origin: "quiz", sessionId: "quiz:q", verdict: "incorrect", at: 9 })]);
     assert.equal(s.state, "independent");
     assert.equal(s.rate, 1);
     assert.equal(s.lastUsedAt, 2);

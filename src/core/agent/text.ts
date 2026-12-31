@@ -44,6 +44,26 @@ export function findOriginal(haystack: string, needle: string, normalize: (s: st
   return found || null;
 }
 
+const WORD_CHAR = /[\p{L}\p{M}\p{N}]/u;
+
+/**
+ * Where `word` stands as its own word in `text`, or -1, for languages written with spaces ("sol" is not in
+ * "soldado"). Korean particles are written onto the word: there it may also be the start of a longer one.
+ */
+export function wordIndex(text: string, word: string, language: Language): number {
+  const find = (whole: boolean) => {
+    for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
+      const end = at + word.length;
+      const joinedBefore = WORD_CHAR.test(word[0]) && WORD_CHAR.test(text[at - 1] ?? "");
+      const joinedAfter = WORD_CHAR.test(word[word.length - 1]) && WORD_CHAR.test(text[end] ?? "");
+      if (!joinedBefore && !(whole && joinedAfter)) return at;
+    }
+    return -1;
+  };
+  const at = find(true);
+  return at < 0 && language === "ko" ? find(false) : at;
+}
+
 /** ASCII slug: "Besides A, also B" → "besides-a-also-b". */
 export function slugify(s: string): string {
   return s

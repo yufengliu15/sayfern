@@ -7,6 +7,7 @@ import {
   courseLevel,
   grammarStates,
   nextUnit,
+  twinsOf,
   unitStatus,
   type Course,
   type CourseUnit,
@@ -41,6 +42,12 @@ function unitStatusLine(unit: CourseUnit, states: GrammarStates) {
   return `Status: ${status}, ${solid}/${unit.grammar.length} points used correctly on their own.`;
 }
 
+/** For a point listed twice in the source under two ids: one use counts for both, so it is taught once. */
+function twinNote(id: string): string {
+  const others = twinsOf(id).filter((x) => x !== id);
+  return others.length ? ` (The same pattern as ${others.join(", ")}: teach it once; evidence for either id counts for both.)` : "";
+}
+
 /** Everything the tutor needs about one unit, with the learner's state per point. */
 export function unitText(unit: CourseUnit, states: GrammarStates): string {
   return [
@@ -59,7 +66,7 @@ export function unitPlan(unit: CourseUnit): string {
     `Unit ${unit.id} (${unit.level}): ${unit.title}.`,
     `Goal: ${unit.goal}`,
     "Grammar (use these ids in record_evidence):",
-    ...unit.grammar.map((g) => `- ${g.id} | ${g.pattern} | ${g.name}. ${g.note}`),
+    ...unit.grammar.map((g) => `- ${g.id} | ${g.pattern} | ${g.name}. ${g.note}${twinNote(g.id)}`),
     `Topic ideas: ${unit.topics.join("; ")}.`,
     `Core words: ${unit.words.join(wordSeparator(unit))}.`,
   ].join("\n");

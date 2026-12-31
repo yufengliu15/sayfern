@@ -170,12 +170,18 @@ export class VoiceService implements VoiceApi {
     }
   }
 
+  /** Saves a clip for next time. The learner hears it (and may have paid for it) even when the disk refuses the file. */
   private async keep(key: string, audio: Buffer): Promise<void> {
-    await mkdir(this.dir, { recursive: true });
-    const file = join(this.dir, `${key}.mp3`);
-    await writeFile(`${file}.tmp`, audio);
-    await rename(`${file}.tmp`, file);
-    if (++this.writes % 25 === 0) void this.prune().catch(() => undefined);
+    try {
+      await mkdir(this.dir, { recursive: true });
+      const file = join(this.dir, `${key}.mp3`);
+      await writeFile(`${file}.tmp`, audio);
+      await rename(`${file}.tmp`, file);
+    } catch {
+      return;
+    }
+    // On the first clip of a run too: most runs save fewer than 25.
+    if (this.writes++ % 25 === 0) void this.prune().catch(() => undefined);
   }
 
   /** Keeps the cache bounded: deletes the least recently written clips. */
@@ -203,17 +209,22 @@ export class VoiceService implements VoiceApi {
       const wanted = (await this.deps.settings.get()).elevenLabsVoice?.id;
       // Whole messages often mix the target language with explanations: let the model detect it.
       const code = kind === "message" ? undefined : language;
-      const key = sha(`elevenlabs|${wanted ?? "default"}|${code ?? "auto"}|${text}`);
-      const hit = await this.cached(key);
+      const keyOf = (voiceId: string) => sha(`elevenlabs|${voiceId}|${code ?? "auto"}|${text}`);
+      const hit = await this.cached(keyOf(wanted ?? "default"));
       if (hit) return { audio: hit, mime: "audio/mpeg", by: "elevenlabs", cached: true };
       try {
         const { value, account } = await this.accounts.run("tts", async (a) => {
           const voiceId = await this.accounts.voiceFor(a, wanted);
           if (!voiceId) throw new TtsError(msg("This ElevenLabs account has no voices Sayfern can use."), "other");
-          return elevenTts(this.fetch, a.key, { text, voiceId, ...(code ? { language: code } : {}) });
+          // An account without the wanted voice uses its own: kept under that voice, so the wanted one is asked for again.
+          const key = keyOf(wanted ? voiceId : "default");
+          const own = voiceId === wanted ? null : await this.cached(key);
+          if (own) return { audio: own, cached: true };
+          const audio = await elevenTts(this.fetch, a.key, { text, voiceId, ...(code ? { language: code } : {}) });
+          await this.keep(key, audio);
+          return { audio, cached: false };
         });
-        await this.keep(key, value);
-        return { audio: value, mime: "audio/mpeg", by: "elevenlabs", account: account.label, cached: false };
+        return { ...value, mime: "audio/mpeg", by: "elevenlabs", account: account.label };
       } catch (err) {
         fellBack = errText(err);
       }

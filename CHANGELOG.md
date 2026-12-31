@@ -4,6 +4,56 @@ Sayfern follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`.
 While the major version is 0, minor versions add features and patch versions fix bugs.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.35.0] - 2026-11-09
+
+### Added
+
+- **Your fern.** Today now shows a fern that grows one leaf for each pattern you use on your own. Leaves from the last 7 days are lighter, a bud shows where the next leaf will grow, and the card names the pattern closest to becoming a leaf. A plant holds 112 leaves (7 fronds of 16); after that it counts as a full fern and a new one starts.
+- **Session win card.** The session wrap-up opens with a card: the leaves you grew in this session (the patterns that became "on your own"), or the pattern closest to a leaf. "Copy image" and "Save image" make a picture of the card (1200 x 630) with the session's numbers and your fern. The picture holds nothing you wrote.
+- **Levels follow you outside placement.** The tutor now records a new level estimate when your messages clearly sit above or below your level, at most once per skill in a conversation. Before, the level only changed in a placement chat, so a learner who skipped placement stayed at "unknown" (beginner tutor, course from unit 1).
+
+### Changed
+
+- **"On your own" now takes 3 correct uses without help, in 2 different sessions.** One correct sentence used to mark a pattern as mastered for good. Progress is recounted from your records with the new rule, so some patterns go back to "With help" and the course shows fewer finished units. Nothing is deleted.
+- **Chinese and English courses: units in a teaching order, each with its own title.** The units followed the grammar lists' own groups (ten Chinese units were called "Adverbs", and comparisons with 比 came before 是). Inside each level they now run from the sentences you need first to the finer points, and every title says what the unit is for with examples ("Build sentences: 是, 有, 比"). Unit ids and grammar ids are unchanged, so old sessions and records still count.
+- **A pattern the source list names twice is learned once.** 了, 着, 过, 得 and 比 appear in the HSK list both as particles or prepositions and as sentence patterns, and the English Grammar Profile repeats 26 patterns inside a level. These twins now share one state: evidence for either counts for both. HSK 3.0 #123 (a cross-reference to 是…的) is a twin of 是…的.
+- **Japanese course.** である moved from N1 to N2, こそ from N1 to N3, and させていただく, ございます and お…いたす from N1 to N3 (with the other polite forms). The N1 business unit now teaches 申し上げます, かと存じます, ていただければ幸いです and 賜る. Core words from N3 up are written with kanji.
+- **Korean course.** The TOPIK 5 unit on proverbs and idioms now teaches two patterns that can be practised and counted (-는 법이다, -는 셈이다) in place of "proverbs" and "idioms".
+- **"Start this unit?"** replaces "Begin Course?" before a course unit.
+- **Course level labels** use the same text everywhere on the Course screen and on Today ("HSK 3 (Beginner)").
+
+### Fixed
+
+- **Retry no longer doubles your message.** After a failed reply, Retry saved your message a second time and counted its words twice. It now reuses the saved message and removes the failed reply.
+- **A stopped reply stays in the tutor's memory.** When you pressed Stop, your message and the part of the reply you saw were left out of what the tutor reads next, so it could not refer to them.
+- **"Grammar to revisit" no longer says "within your first two replies" on every turn.** The tutor is told to make a chance for the first item if you have not had one yet in this conversation.
+- **Placement chats** no longer get the "Grammar to revisit", Anki word and Anki summary notes, which pulled against the diagnostic.
+- **Translations.** The tutor's message is now sent between tags with the instruction never to answer it. A message that ends in a question could be answered instead of translated.
+- **Beginner tutor.** A comprehension check counts as the one question of a reply (the two rules disagreed).
+- **Quiz grading** of written answers is told the level the quiz was written for.
+- **Russian and Vietnamese:** the tutor is no longer told about a `course` tool these languages do not have.
+- **Small windows (980 x 640).** The send button stayed outside the message box when the inspector was open; the update notice covered the recent sessions; the "New session" button was squashed.
+- **Exported data holds no API key.** The key of a local model server was written into the export in plain text.
+- **Sign-ins are kept when their file cannot be read.** The next sign-in used to replace all the others.
+- **Quiz.** Multiple choice could store the wrong option as the answer; the instruction could be hidden in the Chinese, Japanese, Korean and Russian interfaces; times and decimals ("3:30", "1.5 km") lost their start; a gap could split a word; repeated chapter headings gave the wrong chapter.
+- **Corrections.** Repeating the mistake no longer counts as fixed. Cards and the review list show one sentence instead of the whole paragraph, and a card hides the corrected word, not an earlier copy of it.
+- **Stop** works before the reply has started, and the stopped reply is stored once.
+- **Voice.** Text typed during transcription is kept, the mic button works from the keyboard, cancelling during the permission prompt cancels the recording, and in the chat a substitute voice no longer replaces the one you chose.
+- **Word lookup.** Better base forms in English, Spanish, Portuguese, Russian and Korean (hoped → hope, pido → pedir, casas → casa, foi → ser, 갑니다 → 가다).
+- **Importing texts.** Big5 files, unclosed furigana tags, capital accented letters, code in Markdown, footnotes and lines such as "[Anna]: Hello" are read correctly.
+- **Anki.** Readings such as 食べ物[たべもの], search in any letter case, dark mode on new card types, and a fresh sync after you change the linked decks or fields.
+- **Decks.** Definitions match the card's reading, "sol" is not found in "soldado", and old audio warnings go away.
+- **Settings and screens.** Profile edits are saved when you leave the screen; failed changes go back to the stored value; errors are shown and cleared; making a deck in onboarding no longer skips the level chat; the "all time" streak goes past 90 days.
+- **Appearance.** Switches and book covers are readable in dark themes, floating messages no longer jump, and reduced motion stops endless animations.
+
+### Performance
+
+- **Streaming.** Earlier messages no longer re-render on every token of a reply (the word-by-word text was rebuilt for the whole conversation each time).
+- **Listing sessions** no longer reads every conversation in full. A small index (`records/sessions-index.json`) holds what the lists and Progress need, and is checked against each file's modification time.
+- **Practice time** is kept in memory and written with the next change to the session, after a minute at the latest, and when the app quits. Before, the whole conversation file was rewritten every 15 seconds.
+- **One write at the end of a turn** for the transcript, the reply and the usage (three before), and one write to the grammar catalogue per `record_evidence` call (one per point before).
+- **Reading sessions.** The passage around the checkpoint rides in the notes for each reply, so the system prompt stays the same when the checkpoint moves and the provider's cache keeps working.
+
 ## [0.34.0] - 2026-10-19
 
 ### Added

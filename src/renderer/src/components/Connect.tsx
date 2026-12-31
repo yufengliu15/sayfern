@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { AuthEventPayload, AuthPromptPayload, ProviderInfo, ProviderUsage, UsageWindow } from "../../../shared/types";
 import { Fern, Icon } from "./icons";
 import { intlLocale, msg, t, tn } from "../i18n";
+import { errorText } from "../api";
 import { useApp } from "../context";
 import { fmtCost, fmtShortDate, fmtTime, fmtTokens } from "../lib/format";
 
@@ -70,9 +71,15 @@ export function Connect({ providers, onChanged, onDone, compact }: Props) {
 
   const disconnect = async (p: ProviderInfo) => {
     setBusy(p.id);
-    await window.sayfern.logout(p.id);
-    await onChanged();
-    setBusy(null);
+    setError(null);
+    try {
+      await window.sayfern.logout(p.id);
+      await onChanged();
+    } catch (e) {
+      setError({ id: p.id, msg: errorText(e) });
+    } finally {
+      setBusy(null);
+    }
   };
 
   const list = (

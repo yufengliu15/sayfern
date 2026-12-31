@@ -77,11 +77,6 @@ export function charLength(s: string): number {
   return n;
 }
 
-/**
- * Decodes file bytes: UTF-8 (with or without BOM), UTF-16 with BOM, and
- * falls back to the legacy encodings common for the language (GB18030 / Shift_JIS / EUC-KR /
- * Windows-1251 / Windows-1258 / Windows-1252).
- */
 const LEGACY_ENCODINGS: Record<string, string[]> = {
   zh: ["gb18030", "big5", "shift_jis"],
   ja: ["shift_jis", "euc-jp", "gb18030"],
@@ -96,14 +91,38 @@ const LEGACY_ENCODINGS: Record<string, string[]> = {
   pt: ["windows-1252"],
 };
 
+/**
+ * GB18030 accepts almost any bytes, so Big5 text must be told apart by its first bytes. Big5's most common
+ * characters start with A4-AF (的 AA, 是 AC, 我 A7), which GB uses for kana, Greek and unassigned codes; GB's
+ * start with C9-D7 (是 CA, 我 CE, 在 D4), which are rare characters in Big5.
+ */
+function looksBig5(bytes: Uint8Array): boolean {
+  let big5 = 0;
+  let gb = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    const lead = bytes[i];
+    if (lead < 0x80) continue;
+    if (lead >= 0xa4 && lead <= 0xaf) big5++;
+    else if (lead >= 0xc9 && lead <= 0xd7) gb++;
+    i++;
+  }
+  return big5 > gb;
+}
+
+/**
+ * Decodes file bytes: UTF-8 (with or without BOM), UTF-16 with BOM, and
+ * falls back to the legacy encodings common for the language (GB18030 / Big5 / Shift_JIS / EUC-KR /
+ * Windows-1251 / Windows-1258 / Windows-1252).
+ */
 export function decodeText(bytes: Uint8Array, language?: string): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes.subarray(2));
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes.subarray(2));
   try {
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
   } catch {
-    const fallbacks = LEGACY_ENCODINGS[language ?? ""] ?? ["gb18030", "big5", "shift_jis"];
-    for (const enc of fallbacks) {
+    const fallbacks = LEGACY_ENCODINGS[language ?? ""] ?? LEGACY_ENCODINGS.zh;
+    const ordered = fallbacks === LEGACY_ENCODINGS.zh && looksBig5(bytes) ? ["big5", ...fallbacks] : fallbacks;
+    for (const enc of ordered) {
       try {
         return new TextDecoder(enc, { fatal: true }).decode(bytes);
       } catch {

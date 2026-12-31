@@ -1,6 +1,6 @@
 // Stage 2 · Corrections review and correction-to-Anki export (S2-01..S2-03).
 // Owned by the review feature. Types only (compiled by both node and web TS projects), plus
-// one tiny pure helper (clozeFront) that the core and the UI must agree on.
+// two tiny pure helpers (gapIndex, clozeFront) that the core and the UI must agree on.
 // Every invokable method added to ReviewApi must also be listed in REVIEW_METHODS (compile-time check).
 import type { Correction, CorrectionKind, Language, SessionKind } from "../records";
 import type { ModelRef } from "../types";
@@ -58,12 +58,14 @@ export type AnkiCardStyle = "cloze" | "situation";
 export interface AnkiCardDraft {
   correctionId: string;
   style: AnkiCardStyle;
-  /** Front. cloze: clozeFront(back, gap, hint); situation: an English situation prompt. */
+  /** Front. cloze: clozeFront(back, gap, hint, gapAt); situation: an English situation prompt. */
   front: string;
   /** The correct sentence. */
   back: string;
   /** The fixed part of `back`: hidden on a cloze front, highlighted on the answer side. Must occur in `back`. */
   gap: string;
+  /** Where `gap` starts in `back` (it may occur more than once). Without it: the first occurrence. */
+  gapAt?: number;
   /** cloze: short English hint shown in the gap. */
   hint?: string;
   explanation: string;
@@ -106,9 +108,15 @@ export interface ExportAnkiCardsResult {
   results: { correctionId: string; status: AnkiExportStatus; noteId?: number; error?: string }[];
 }
 
+/** Where the gap starts in `back`: at `gapAt`, or its first occurrence when it isn't there (the learner edited the card). -1: nowhere. */
+export const gapIndex = (back: string, gap: string, gapAt?: number): number => {
+  if (!gap) return -1;
+  return gapAt !== undefined && back.startsWith(gap, gapAt) ? gapAt : back.indexOf(gap);
+};
+
 /** Cloze front as the learner sees it: "我们昨天 ___ (went hiking) 。" */
-export const clozeFront = (back: string, gap: string, hint?: string): string => {
-  const at = gap ? back.indexOf(gap) : -1;
+export const clozeFront = (back: string, gap: string, hint?: string, gapAt?: number): string => {
+  const at = gapIndex(back, gap, gapAt);
   const blank = hint?.trim() ? `___ (${hint.trim()})` : "___";
   if (at < 0) return blank;
   return `${back.slice(0, at)} ${blank} ${back.slice(at + gap.length)}`.trim();

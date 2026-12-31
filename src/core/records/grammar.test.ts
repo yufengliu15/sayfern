@@ -145,7 +145,8 @@ describe("grammar", () => {
     assert.equal(d1.verdict, "correct");
     assert.deepEqual(d1.disputed!.originalVerdict, "incorrect");
     sum = (await store.getGrammarSummary("zh:le"))!;
-    assert.equal(sum.state, "independent");
+    assert.equal(sum.state, "with_help", "one correct use without help is not yet on your own");
+    assert.deepEqual(sum.own, { uses: 1, sessions: 1 });
     assert.equal(sum.rate, 1);
     assert.deepEqual(sum.counts, { correct: 2, incorrect: 0, uncertain: 0, unassessed: 1 });
 
@@ -159,6 +160,25 @@ describe("grammar", () => {
     assert.equal(await store.getGrammarSummary("nope"), null);
   });
 
+  it("on your own: 3 correct uses without help in 2 sessions; never taken back", async () => {
+    const { store } = makeStore();
+    const use = (n: number, sessionId: string, over: object = {}) => ({ grammarId: "zh:ba", sessionId, messageId: `m${n}`, span: `把${n}`, verdict: "correct" as const, assistance: "independent" as const, at: n, ...over });
+    await store.recordObservations("zh", [use(1, "s1"), use(2, "s1"), use(3, "s1")]);
+    let sum = (await store.getGrammarSummary("zh:ba"))!;
+    assert.equal(sum.state, "with_help", "three uses in one session are not enough");
+    assert.deepEqual(sum.own, { uses: 3, sessions: 1 });
+    await store.recordObservations("zh", [use(4, "s2", { assistance: "prompted" })]);
+    assert.equal((await store.getGrammarSummary("zh:ba"))!.state, "with_help", "a prompted use does not count");
+    await store.recordObservations("zh", [use(5, "s2")]);
+    sum = (await store.getGrammarSummary("zh:ba"))!;
+    assert.equal(sum.state, "independent");
+    assert.deepEqual(sum.own, { uses: 4, sessions: 2, reachedAt: 5 });
+    await store.recordObservations("zh", [use(6, "s3", { verdict: "incorrect" })]);
+    sum = (await store.getGrammarSummary("zh:ba"))!;
+    assert.equal(sum.state, "independent", "a later miss does not take it back (recent misses steer the tutor instead)");
+    assert.equal(sum.own.reachedAt, 5);
+  });
+
   it("lists grammar by last use, then updatedAt", async () => {
     const { store, clock } = makeStore();
     await store.upsertGrammarPoint({ id: "zh:a", language: "zh", pattern: "A", name: "a" });
@@ -168,6 +188,8 @@ describe("grammar", () => {
     await store.upsertGrammarPoint({ id: "zh:c", language: "zh", pattern: "C", name: "c" });
     await store.upsertGrammarPoint({ id: "ja:x", language: "ja", pattern: "X", name: "x" });
     await store.recordObservations("zh", [
+      { grammarId: "zh:a", sessionId: "s0", messageId: "m0", span: "a", verdict: "correct", assistance: "independent", at: 98 },
+      { grammarId: "zh:a", sessionId: "s", messageId: "m0b", span: "a", verdict: "correct", assistance: "independent", at: 99 },
       { grammarId: "zh:a", sessionId: "s", messageId: "m1", span: "a", verdict: "correct", assistance: "independent", at: 100 },
       { grammarId: "zh:b", sessionId: "s", messageId: "m2", span: "b", verdict: "correct", assistance: "prompted", at: 200 },
     ]);

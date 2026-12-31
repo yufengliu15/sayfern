@@ -4,7 +4,7 @@
 // ones (situations: one batched model call), and edits survive style switches and failures.
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Language } from "../../../../shared/records";
-import { clozeFront, type AnkiCardDraft, type AnkiCardStyle, type ExportAnkiCardsResult, type ReviewItem } from "../../../../shared/stage2";
+import { clozeFront, gapIndex, type AnkiCardDraft, type AnkiCardStyle, type ExportAnkiCardsResult, type ReviewItem } from "../../../../shared/stage2";
 import { api, errorText } from "../../api";
 import { Icon } from "../../components/icons";
 import { useApp } from "../../context";
@@ -47,7 +47,8 @@ export function AnkiExportPanel({ language, items, navigate, onExported, onClose
   const [edits, setEdits] = useState<Record<string, Partial<AnkiCardDraft>>>({});
   const [skipped, setSkipped] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<Partial<Record<AnkiCardStyle, string>>>({});
-  const [drafting, setDrafting] = useState(false);
+  /** Drafts whose request came back, with or without a card. */
+  const [settled, setSettled] = useState<Record<string, boolean>>({});
   const [index, setIndex] = useState(0);
   const [editing, setEditing] = useState(false);
   const [decks, setDecks] = useState<string[]>([]);
@@ -78,12 +79,14 @@ export function AnkiExportPanel({ language, items, navigate, onExported, onClose
   const ids = items.map((i) => i.correction.id);
   const idsKey = ids.join(",");
   useEffect(() => {
+    setError(null);
     const missing = ids.filter((id) => !requested.current.has(key(style, id)));
     if (!missing.length) return;
+    const settle = (done: boolean) => setSettled((cur) => ({ ...cur, ...Object.fromEntries(missing.map((id) => [key(style, id), done])) }));
+    settle(false);
     const timer = setTimeout(
       () => {
         for (const id of missing) requested.current.add(key(style, id));
-        setDrafting(true);
         api
           .draftAnkiCards({ language, correctionIds: missing, style }, style === "situation" ? app.model : undefined)
           .then((r) => {
@@ -99,7 +102,7 @@ export function AnkiExportPanel({ language, items, navigate, onExported, onClose
             for (const id of missing) requested.current.delete(key(style, id));
             setError(errorText(e));
           })
-          .finally(() => setDrafting(false));
+          .finally(() => settle(true));
       },
       style === "situation" ? 500 : 150,
     );
@@ -114,14 +117,14 @@ export function AnkiExportPanel({ language, items, navigate, onExported, onClose
           const base = drafts[key(style, id)];
           if (!base) return null;
           const d = { ...base, ...edits[key(style, id)] };
-          if (d.style === "cloze") d.front = clozeFront(d.back, d.gap, d.hint);
+          if (d.style === "cloze") d.front = clozeFront(d.back, d.gap, d.hint, d.gapAt);
           return d;
         })
         .filter((d): d is AnkiCardDraft => !!d),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [idsKey, style, drafts, edits],
   );
-  const pending = ids.filter((id) => !drafts[key(style, id)] && !skipped[id]).length;
+  const pending = ids.filter((id) => !settled[key(style, id)]).length;
   const skippedHere = ids.filter((id) => skipped[id]).length;
   const i = Math.min(index, Math.max(0, cards.length - 1));
   const card = cards[i];
@@ -183,10 +186,12 @@ export function AnkiExportPanel({ language, items, navigate, onExported, onClose
       {items.length === 0 ? (
         <p className="ank-empty">{t("Tick the corrections you want to practise in Anki. Each one becomes a card with the right answer and its explanation.")}</p>
       ) : !card ? (
-        <div className="acard acard-wait" aria-busy="true">
-          <span className="ank-spin" />
-          {style === "situation" ? t("Writing situations…") : t("Making cards…")}
-        </div>
+        pending > 0 && (
+          <div className="acard acard-wait" aria-busy="true">
+            <span className="ank-spin" />
+            {style === "situation" ? t("Writing situations…") : t("Making cards…")}
+          </div>
+        )
       ) : (
         <>
           {notice[style] && (
@@ -280,7 +285,7 @@ export function AnkiExportPanel({ language, items, navigate, onExported, onClose
       <button
         className="btn btn-l ank-go"
         onClick={() => void add()}
-        disabled={!enabled || exporting || drafting || n === 0 || invalid > 0 || !deck.trim()}
+        disabled={!enabled || exporting || pending > 0 || n === 0 || invalid > 0 || !deck.trim()}
         title={invalid > 0 ? t("Fix the cards marked with a problem first") : undefined}
       >
         <Icon name="cards" size={17} />
@@ -291,7 +296,7 @@ export function AnkiExportPanel({ language, items, navigate, onExported, onClose
 }
 
 function ClozeFront({ card, L }: { card: AnkiCardDraft; L: string }) {
-  const at = card.back.indexOf(card.gap);
+  const at = gapIndex(card.back, card.gap, card.gapAt);
   if (at < 0) return <div className={cls("acard-q", L)}>{card.front}</div>;
   return (
     <div className={cls("acard-q", L)}>
@@ -303,7 +308,7 @@ function ClozeFront({ card, L }: { card: AnkiCardDraft; L: string }) {
 }
 
 function Answer({ card, L }: { card: AnkiCardDraft; L: string }) {
-  const at = card.gap ? card.back.indexOf(card.gap) : -1;
+  const at = gapIndex(card.back, card.gap, card.gapAt);
   return (
     <div className={cls("acard-a", L)}>
       {at >= 0 ? (

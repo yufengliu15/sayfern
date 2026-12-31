@@ -237,7 +237,7 @@ function inDeck(w: AnkiWord, deck: string): boolean {
 function matchesSearch(w: AnkiWord, q: string): boolean {
   const raw = q.trim().normalize("NFC");
   if (!raw) return true;
-  if (w.word.includes(raw)) return true;
+  if (w.word.toLowerCase().includes(raw.toLowerCase())) return true;
   const folded = foldReading(raw);
   if (folded && w.reading && foldReading(w.reading).includes(folded)) return true;
   return !!w.meaning && w.meaning.toLowerCase().includes(raw.toLowerCase());
@@ -304,7 +304,7 @@ export function checkWordsIn(words: AnkiWord[], asked: string[]): Record<string,
   for (const raw of asked) {
     if (typeof raw !== "string") continue;
     const q = raw.trim().normalize("NFC");
-    if (!q || q in out) continue;
+    if (!q || Object.hasOwn(out, q)) continue;
     const hit = byWord.get(q) ?? byReading.get(foldReading(q));
     out[q] = hit ? hit.status : "unknown";
   }

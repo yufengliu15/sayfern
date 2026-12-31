@@ -43,8 +43,8 @@ export function uiLocaleInfo(id: UiLocale): UiLocaleInfo {
   return UI_LOCALES.find((l) => l.id === id) ?? UI_LOCALES[0];
 }
 
-/** Traditional-script regions and script subtags. */
-const HANT = /^zh(-hant\b|.*-(tw|hk|mo)\b)/i;
+/** Traditional-script regions and script subtags. An explicit Hans wins over the region (zh-Hans-HK). */
+const HANT = /^zh(?!.*-hans\b)(-hant\b|.*-(tw|hk|mo)\b)/i;
 
 /** Best UI locale for one BCP-47 tag ("de-AT" → de, "zh-TW" → zh-Hant, "pt-PT" → pt-PT, "pt" → pt-BR), or null. */
 export function matchOne(tag: string): UiLocale | null {

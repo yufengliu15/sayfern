@@ -145,6 +145,12 @@ export interface Correction {
 // ---------------------------------------------------------------- grammar (S1-15..S1-20)
 
 export type GrammarState = "introduced" | "with_help" | "independent";
+/**
+ * When a pattern counts as "on your own" (independent): this many correct uses without help, in at least
+ * this many different sessions. One lucky sentence is not mastery, and a point that lists several words
+ * (非常、很、太…) is not done after one of them.
+ */
+export const MASTERY = { uses: 3, sessions: 2 } as const;
 export type Verdict = "correct" | "incorrect" | "uncertain" | "unassessed";
 export type Assistance = "independent" | "prompted" | "corrected_retry";
 
@@ -213,8 +219,46 @@ export interface GrammarSummary {
   /** correct / (correct + incorrect); null when nothing assessed. */
   rate: number | null;
   lastUsedAt?: number;
+  /** Correct uses without help in conversation, the sessions they were in, and when the point became independent (MASTERY). */
+  own: { uses: number; sessions: number; reachedAt?: number };
   /** Stage 2 (S2-09): quiz answers, kept apart from conversation use. Absent when there are none. */
   quiz?: { counts: GrammarCounts; rate: number | null; lastAt: number };
+}
+
+/**
+ * The fern on Today and on the session wrap-up: one leaf per pattern the learner uses on their own.
+ * Counted in code from the grammar records (S1-25); it never shrinks, because "independent" is never taken back.
+ */
+export interface FernStats {
+  /** Patterns on your own: the leaves. */
+  own: number;
+  /** Patterns with at least one correct use without help, not yet on your own: the buds. */
+  growing: number;
+  /** Leaves grown in the last 7 days. */
+  thisWeek: number;
+  /** The bud closest to becoming a leaf. */
+  next?: { id: string; pattern: string; uses: number; sessions: number };
+}
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function fernStats(grammar: readonly GrammarSummary[], now: number): FernStats {
+  let own = 0;
+  let growing = 0;
+  let thisWeek = 0;
+  let best: GrammarSummary | undefined;
+  for (const g of grammar) {
+    if (g.state === "independent") {
+      own++;
+      if (g.own.reachedAt !== undefined && now - g.own.reachedAt < WEEK_MS) thisWeek++;
+    } else if (g.own.uses > 0) {
+      growing++;
+      if (!best || g.own.uses > best.own.uses || (g.own.uses === best.own.uses && (g.lastUsedAt ?? 0) > (best.lastUsedAt ?? 0))) best = g;
+    }
+  }
+  const stats: FernStats = { own, growing, thisWeek };
+  if (best) stats.next = { id: best.point.id, pattern: best.point.pattern || best.point.name || best.point.id, uses: best.own.uses, sessions: best.own.sessions };
+  return stats;
 }
 
 // ---------------------------------------------------------------- vocabulary (S1-09, S1-22, S1-23)
@@ -478,6 +522,8 @@ export interface ProgressStats {
   firstUsed: WordUsage[];
   /** One entry per day in range (local dates, YYYY-MM-DD), oldest first. For "all", last 90 days. */
   daily: { date: string; activeMs: number }[];
+  /** Most days in a row with activeMs, over the whole range (for "all" also before `daily` starts). */
+  longestStreak: number;
   grammar: { introduced: number; with_help: number; independent: number };
   corrections: { total: number; byKind: Record<CorrectionKind, number> };
   anki?: { matureCount: number; usedInWriting: number; reviewedToday: number; syncedAt: number };

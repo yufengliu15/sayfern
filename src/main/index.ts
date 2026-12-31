@@ -129,6 +129,9 @@ const electronOnly: Pick<SayfernApi, ElectronOnlyMethod> = {
         const next = buildApp();
         sayfern = next;
         await initApp(next);
+        // The language and theme settings are gone: back to the defaults.
+        void refreshMenu();
+        void refreshTheme();
         erasing = null;
       }
     })();
@@ -244,7 +247,7 @@ async function checkUpdatesNow(locale: UiLocale): Promise<void> {
 
 let menuLocale: UiLocale | null = null;
 
-/** Rebuilds the menu when the interface language changed (startup and after setSettings). */
+/** Rebuilds the menu when the interface language changed (startup, after setSettings and after an erase). */
 async function refreshMenu(): Promise<void> {
   const locale = await sayfern.settings.locale().catch((): UiLocale => "en");
   if (locale === menuLocale) return;
@@ -362,6 +365,16 @@ app.whenReady().then(async () => {
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) void createWindow();
   });
+});
+
+// Practice time is written to the session files at most once a minute: write the rest before quitting.
+let flushed = false;
+app.on("before-quit", (e) => {
+  if (flushed) return;
+  e.preventDefault();
+  flushed = true;
+  const giveUp = new Promise<void>((resolve) => setTimeout(resolve, 3000));
+  void Promise.race([sayfern.flush().catch(() => undefined), giveUp]).finally(() => app.quit());
 });
 
 app.on("window-all-closed", () => {

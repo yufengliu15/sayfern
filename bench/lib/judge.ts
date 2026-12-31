@@ -174,7 +174,10 @@ export function missingVerdicts(items: Item[], results: JudgeItem[]): string[] {
     .map((it) => it.item);
 }
 
-/** Merge verdicts: later results fill in items or fields the earlier ones lacked. */
+/** Verdicts that are plain booleans. Judges sometimes send "true" or null instead. */
+const BOOLEANS = ["falsePositive", "correct", "pass", "movedOn", "stayed"] as const;
+
+/** Merge verdicts: later results fill in items or fields the earlier ones lacked or got wrong in type. */
 function mergeResults(a: JudgeItem[], b: JudgeItem[]): JudgeItem[] {
   const out = new Map(a.map((r) => [r.item, { ...r }]));
   for (const r of b) {
@@ -182,6 +185,12 @@ function mergeResults(a: JudgeItem[], b: JudgeItem[]): JudgeItem[] {
     if (!cur) out.set(r.item, { ...r });
     else {
       for (const [k, v] of Object.entries(r)) if ((cur as Record<string, unknown>)[k] === undefined) (cur as Record<string, unknown>)[k] = v;
+      for (const k of BOOLEANS) if (typeof cur[k] !== "boolean" && typeof r[k] === "boolean") cur[k] = r[k];
+      // Error verdicts merge per gold error: a retry can bring just the ones that were left out.
+      if (r.errors) {
+        const have = cur.errors ?? [];
+        cur.errors = [...have, ...r.errors.filter((e) => !have.some((x) => x.id === e.id))];
+      }
       // Ratings merge per quality, so a retry can fill in just the ones that were missing or invalid.
       for (const k of RATINGS) if (!validRating(cur.ratings?.[k]) && validRating(r.ratings?.[k])) cur.ratings = { ...cur.ratings, [k]: r.ratings[k] };
       // Point verdicts merge per point and verdict, for the same reason.

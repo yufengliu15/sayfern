@@ -183,7 +183,7 @@ function UpdateNotice() {
   if (!update) return null;
   return (
     <div className="upd" role="status">
-      <button className="upd-go" onClick={() => (update.flatpak ? navigate(settingsRoute("preferences")) : void api.openExternal(update.url))}>
+      <button className="upd-go" title={t("Sayfern {version} is available.", { version: update.latest })} onClick={() => (update.flatpak ? navigate(settingsRoute("preferences")) : void api.openExternal(update.url))}>
         <Icon name="download" size={16} />
         <span>
           <b>{t("Sayfern {version} is available.", { version: update.latest })}</b>

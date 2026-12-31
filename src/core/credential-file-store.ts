@@ -31,8 +31,10 @@ export class FileCredentialStore implements CredentialStore {
     let raw: string;
     try {
       raw = await readFile(this.path, "utf8");
-    } catch {
-      return {};
+    } catch (e) {
+      // Only a missing file means "no sign-ins": anything else must not let the next save overwrite them.
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return {};
+      throw e;
     }
     const file = JSON.parse(raw) as FileShape;
     const json = file.encrypted ? this.requireCipher().decrypt(file.data) : file.data;
